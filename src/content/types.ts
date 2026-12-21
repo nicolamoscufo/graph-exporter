@@ -5,8 +5,10 @@ export type LimitationCode = 'cross-origin' | 'capture-only';
 export interface RawCandidate {
   element: Element;
   kind: CandidateKind;
-  /** true solo per SVG realmente vettoriali. */
+  /** true se è disponibile un SVG realmente vettoriale (anche interno a un wrapper HTML). */
   vector: boolean;
+  /** SVG vettoriale da usare per "Scarica SVG" quando element è un wrapper HTML composito. */
+  vectorElement?: Element;
   label: string;
   variant?: 'mermaid';
   limitation?: LimitationCode;
@@ -19,6 +21,8 @@ export interface CandidateRecord {
   document: Document;
   kind: CandidateKind;
   vector: boolean;
+  /** SVG interno da serializzare per "Scarica SVG" (wrapper composito). */
+  vectorElement?: Element;
   label: string;
   variant?: 'mermaid';
   source: 'auto' | 'manual';

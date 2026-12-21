@@ -10,6 +10,7 @@ import type { Box } from '../shared/types';
 import { loadScreenshot, requestVisibleCapture, type CaptureOverlayHooks } from './capture-core';
 import {
   collectAccessibleFrameDocuments,
+  composedContains,
   composedParentElement,
   deepWalk,
   getComposedRect,
@@ -295,6 +296,47 @@ function restoreOverlays(hidden: HiddenOverlay[]): void {
   }
 }
 
+/**
+ * Controllo dinamico di occlusione: prova una griglia di punti del riquadro
+ * con elementsFromPoint e individua gli elementi estranei al target che si
+ * trovano sopra di esso (es. barra composer o pulsante flottante con
+ * position absolute, oppure overlay non rilevati come fixed/sticky).
+ * Restituisce l'antenato più esterno di ciascun ostacolo, da nascondere
+ * temporaneamente.
+ */
+function findDynamicBlockers(
+  target: Element,
+  tileViewport: Box,
+  alreadyHidden: Set<Element>,
+): Element[] {
+  const fractions = [0.04, 0.2, 0.36, 0.5, 0.64, 0.8, 0.96];
+  const blockers = new Set<Element>();
+  const viewportWidth = window.innerWidth;
+  const viewportHeight = window.innerHeight;
+  for (const fy of fractions) {
+    const y = tileViewport.top + tileViewport.height * fy;
+    if (y < 0 || y >= viewportHeight) continue;
+    for (const fx of fractions) {
+      const x = tileViewport.left + tileViewport.width * fx;
+      if (x < 0 || x >= viewportWidth) continue;
+      const stack = document.elementsFromPoint(x, y);
+      let candidateBlocker: Element | null = null;
+      for (const node of stack) {
+        if (node.id === 'cge-root' || isOverlayElement(node)) continue;
+        if (node === target || target.contains(node) || composedContains(node, target)) break;
+        if (alreadyHidden.has(node)) continue;
+        if (node === document.documentElement || node === document.body) {
+          candidateBlocker = null;
+          break;
+        }
+        candidateBlocker = node;
+      }
+      if (candidateBlocker && !alreadyHidden.has(candidateBlocker)) blockers.add(candidateBlocker);
+    }
+  }
+  return [...blockers];
+}
+
 function buildTiles(total: number, tileSize: number, overlap: number): TileRange[] {
   if (total <= tileSize + 0.01) return [{ start: 0, end: total }];
   const stride = Math.max(1, tileSize - overlap);
@@ -404,6 +446,7 @@ export async function captureStitchedElementToPng(
 
   options.hideOverlay();
   const hiddenOverlays = hideOverlays(overlays);
+  const hiddenSet = new Set<Element>(hiddenOverlays.map((item) => item.element));
   try {
     await waitFrames(2);
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
@@ -438,7 +481,23 @@ export async function captureStitchedElementToPng(
           top: rect.top + localStartY,
           right: rect.left + col.end,
           bottom: rect.top + row.end,
+          width: col.end - localStartX,
+          height: row.end - localStartY,
         };
+
+        // Nasconde eventuali ostacoli non rilevati staticamente (position
+        // absolute, overlay di terze parti, ecc.) che coprono questo riquadro.
+        for (let guard = 0; guard < 3; guard += 1) {
+          const blockers = findDynamicBlockers(element, tileViewport, hiddenSet);
+          if (blockers.length === 0) break;
+          for (const blocker of blockers) {
+            if (hiddenSet.has(blocker)) continue;
+            hiddenSet.add(blocker);
+            hiddenOverlays.push(...hideOverlays([blocker]));
+          }
+          await waitFrames(2);
+        }
+
         const dataUrl = await requestTileScreenshot();
         const image = await loadScreenshot(dataUrl);
         const mappingMetrics: ViewportMappingMetrics = {

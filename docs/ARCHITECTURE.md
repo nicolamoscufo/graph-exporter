@@ -51,6 +51,27 @@ servizi dell'estensione, nessuna telemetria, nessun codice remoto.
   navigazione SPA, impostazioni.
 - `src/popup/*`: popup impostazioni e avvio selezione manuale.
 
+## Selezione dei candidati e wrapper
+
+`detection.ts` raccoglie tutti i candidati grezzi (wrapper HTML con indizi,
+SVG, canvas, immagini, iframe) e poi sceglie i rappresentanti:
+
+- Un wrapper HTML con indizio **strutturale** (`class`, `id`, `data-testid`,
+  `data-chart*`, `data-visualization`, `aria-roledescription`) che contiene una
+  sola visualizzazione core viene preferito a quest'ultima. Il candidato
+  composito usa il wrapper come elemento da catturare per PNG/appunti e
+  conserva l'eventuale SVG interno come `vectorElement` per "Scarica SVG".
+- Un wrapper con più visualizzazioni core (dashboard) non assorbe nulla.
+- I contenitori Mermaid preferiscono l'SVG vettoriale interno.
+- I wrapper senza indizi strutturali non vengono inventati.
+- La selezione manuale non sostituisce il target con un figlio dominante:
+  cliccando lo sfondo di un wrapper viene esportato il wrapper intero.
+
+Durante la cattura a riquadri, oltre agli overlay `fixed`/`sticky` estranei,
+una griglia di `document.elementsFromPoint` sul riquadro rileva overlay dinamici
+(es. `position:absolute`) e li nasconde temporaneamente con `opacity:0` e
+`pointer-events:none`, ripristinandoli nel `finally`.
+
 ## Flusso di esportazione
 
 1. L'utente sceglie un'azione nella toolbar (o nella selezione manuale).
@@ -75,3 +96,6 @@ servizi dell'estensione, nessuna telemetria, nessun codice remoto.
 - **M5** – Icone, build di produzione, `dist/`, ZIP, README e risultati test.
 - **M6** – Cattura a riquadri (stitching) per elementi oltre la viewport, iframe
   alti e overlay fissi; release 1.1.0.
+- **M7** – Preferenza per il wrapper HTML completo sui candidati interni,
+  selezione manuale fedele all'elemento cliccato, occultamento dinamico degli
+  overlay con `elementsFromPoint`; release 1.2.0.

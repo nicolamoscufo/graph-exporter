@@ -81,14 +81,116 @@ export function detectCandidates(doc: Document = document, options: DetectOption
   const topRoots = doc === document ? determineScanRoots(doc) : doc.documentElement ? [doc.documentElement] : [];
   collectFromDocument(context, doc, topRoots, 0);
 
-  // Se un contenitore contiene già un candidato più specifico (SVG, canvas,
-  // immagine, iframe o contenitore più interno), vince il discendente.
-  return context.raw.filter(
-    (candidate) =>
-      !context.raw.some(
-        (other) => other !== candidate && composedContains(candidate.element, other.element),
-      ),
-  );
+  return selectVisualCandidates(context.raw);
+}
+
+/** Attributi strutturali che indicano un vero contenitore di visualizzazione. */
+const STRUCTURAL_HINT_ATTRIBUTES = [
+  'class',
+  'id',
+  'data-testid',
+  'data-chart',
+  'data-chart-type',
+  'data-visualization',
+  'aria-roledescription',
+];
+
+function hasStructuralChartHint(element: Element): boolean {
+  return STRUCTURAL_HINT_ATTRIBUTES.some((attribute) => isChartHint(element.getAttribute(attribute)));
+}
+
+function isMermaidWrapper(element: Element): boolean {
+  try {
+    return element.matches('.mermaid, [data-processed="true"], [data-mermaid]');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sceglie i candidati visibili all'utente partendo da tutti quelli grezzi.
+ *
+ * - Un wrapper HTML con indizio strutturale (es. `.chart-container`,
+ *   `.recharts-wrapper`, `.js-plotly-plot`, `[data-visualization]`) che
+ *   contiene una sola visualizzazione "core" viene preferito a quest'ultima:
+ *   il PNG/copia cattura tutto il wrapper (titolo, etichette, legenda, bordi,
+ *   sfondo, pulsanti), mentre l'eventuale SVG interno resta disponibile per
+ *   "Scarica SVG".
+ * - Se il wrapper contiene più visualizzazioni (es. una dashboard), non
+ *   assorbe nulla: ogni grafico resta un candidato separato.
+ * - I contenitori Mermaid continuano a preferire l'SVG vettoriale interno.
+ * - I wrapper senza indizi strutturali (es. una semplice card con caption)
+ *   non vengono inventati: resta il candidato più specifico.
+ * - Un contenitore che contiene altri candidati (iframe, wrapper multi-grafico)
+ *   viene scartato in favore dei suoi discendenti.
+ */
+function selectVisualCandidates(raw: RawCandidate[]): RawCandidate[] {
+  const descendants = new Map<RawCandidate, RawCandidate[]>();
+  for (const candidate of raw) {
+    descendants.set(
+      candidate,
+      raw.filter((other) => other !== candidate && composedContains(candidate.element, other.element)),
+    );
+  }
+
+  const isContainerWrapper = (candidate: RawCandidate): boolean =>
+    candidate.kind === 'html' && (descendants.get(candidate)?.length ?? 0) > 0;
+
+  const containsMermaid = (candidate: RawCandidate): boolean =>
+    candidate.variant === 'mermaid' ||
+    (descendants.get(candidate) ?? []).some((descendant) => descendant.variant === 'mermaid');
+
+  const coreVisuals = (candidate: RawCandidate): RawCandidate[] =>
+    (descendants.get(candidate) ?? []).filter((descendant) => !isContainerWrapper(descendant));
+
+  const absorbing = new Set<RawCandidate>();
+  for (const candidate of raw) {
+    if (candidate.kind !== 'html') continue;
+    if (!hasStructuralChartHint(candidate.element)) continue;
+    if (isMermaidWrapper(candidate.element) || containsMermaid(candidate)) continue;
+    if (coreVisuals(candidate).length === 1) absorbing.add(candidate);
+  }
+
+  // Tra wrapper annidati con un solo core vince il più esterno.
+  const outermostAbsorbing = new Set<RawCandidate>();
+  for (const candidate of absorbing) {
+    const hasAbsorbingAncestor = [...absorbing].some(
+      (other) => other !== candidate && composedContains(other.element, candidate.element),
+    );
+    if (!hasAbsorbingAncestor) outermostAbsorbing.add(candidate);
+  }
+
+  const insideAbsorbing = (candidate: RawCandidate): boolean =>
+    [...outermostAbsorbing].some(
+      (wrapper) => wrapper !== candidate && composedContains(wrapper.element, candidate.element),
+    );
+
+  const selected: RawCandidate[] = [];
+  for (const candidate of raw) {
+    if (outermostAbsorbing.has(candidate)) {
+      const core = coreVisuals(candidate)[0]!;
+      const composite: RawCandidate = {
+        element: candidate.element,
+        kind: 'html',
+        vector: false,
+        label: candidate.label || core.label,
+        limitation: 'capture-only',
+      };
+      if (core.variant) composite.variant = core.variant;
+      const vectorSource = core.kind === 'svg' ? (core.vectorElement ?? core.element) : undefined;
+      if (core.vector && vectorSource) {
+        composite.vector = true;
+        composite.vectorElement = vectorSource;
+      }
+      selected.push(composite);
+      continue;
+    }
+    if (absorbing.has(candidate)) continue;
+    if (insideAbsorbing(candidate)) continue;
+    if ((descendants.get(candidate)?.length ?? 0) > 0) continue;
+    selected.push(candidate);
+  }
+  return selected;
 }
 
 /**

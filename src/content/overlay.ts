@@ -322,7 +322,10 @@ export class Overlay {
 
     this.buttons['copy-png'].title = `Copia PNG ${scale}x negli appunti (immagine)`;
     this.buttons['download-png'].title = `Scarica PNG ${scale}x`;
-    this.buttons['download-svg'].title = 'Scarica SVG vettoriale (stili incorporati)';
+    this.buttons['download-svg'].title =
+      record.kind === 'svg'
+        ? 'Scarica SVG vettoriale (stili incorporati)'
+        : 'Scarica SVG del grafico interno (senza contenitore HTML)';
     this.toolbar.setAttribute('aria-label', `Esporta ${record.label || 'visualizzazione'}`);
 
     const showLimit = record.limitation === 'cross-origin';

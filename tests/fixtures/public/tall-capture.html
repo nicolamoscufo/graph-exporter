@@ -18,6 +18,7 @@
         color: #e5e7eb;
       }
       .mock-shell {
+        position: relative;
         display: flex;
         flex-direction: column;
         height: 100vh;
@@ -53,6 +54,21 @@
         border: 0;
         background: transparent;
         box-shadow: none;
+      }
+      .absolute-overlay {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 70;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 44px;
+        background: #0ea5e9;
+        color: #ffffff;
+        font: 700 13px Arial, sans-serif;
+        pointer-events: auto;
       }
       .mock-composer {
         position: fixed;
@@ -130,6 +146,7 @@
         </div>
       </main>
       <footer class="mock-composer" id="mock-composer">Composer fisso — non deve essere catturato</footer>
+      <div class="absolute-overlay" id="absolute-overlay">Overlay assoluto — non deve essere catturato</div>
     </div>
   </body>
 </html>

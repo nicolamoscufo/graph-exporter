@@ -15,4 +15,4 @@ export function isRuntimeRequest(value: unknown): value is RuntimeRequest {
   return type === 'CGE_CAPTURE_VISIBLE' || type === 'CGE_START_MANUAL' || type === 'CGE_PING';
 }
 
-export const EXTENSION_VERSION = '1.1.0';
+export const EXTENSION_VERSION = '1.2.0';

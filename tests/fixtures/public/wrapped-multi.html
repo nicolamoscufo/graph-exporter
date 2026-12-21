@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture wrapper multi-grafico</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+    <style>
+      .visualization-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 18px;
+        width: 900px;
+        max-width: 100%;
+        padding: 18px;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        border-radius: 18px;
+        background: #ffffff;
+      }
+      .visualization-grid .chart-container {
+        width: 420px;
+      }
+    </style>
+  </head>
+  <body class="theme-light">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Wrapper con due grafici</h1>
+        <span class="page-note">Il contenitore esterno non deve assorbire i due grafici</span>
+      </header>
+      <div class="chat">
+        <div class="message message--plain" data-message-author-role="assistant">
+          <div class="visualization-grid" id="multi-wrapper" aria-label="Dashboard vendite">
+            <div class="chart-container" id="multi-chart-a" aria-label="Grafico A">
+              <div class="chart-head">
+                <h3 class="chart-heading">Grafico A</h3>
+                <span class="chart-kicker">uno</span>
+              </div>
+              <div class="html-bars">
+                <div class="html-bar html-bar--one"><span>42</span></div>
+                <div class="html-bar html-bar--two"><span>68</span></div>
+                <div class="html-bar html-bar--three"><span>88</span></div>
+              </div>
+              <div class="html-legend"><span><i style="background: #ef4444"></i>Q1</span><span><i style="background: #3b82f6"></i>Q2</span></div>
+            </div>
+            <div class="chart-container" id="multi-chart-b" aria-label="Grafico B">
+              <div class="chart-head">
+                <h3 class="chart-heading">Grafico B</h3>
+                <span class="chart-kicker">due</span>
+              </div>
+              <div class="html-bars">
+                <div class="html-bar html-bar--one"><span>30</span></div>
+                <div class="html-bar html-bar--two"><span>55</span></div>
+                <div class="html-bar html-bar--three"><span>90</span></div>
+              </div>
+              <div class="html-legend"><span><i style="background: #ef4444"></i>Q1</span><span><i style="background: #3b82f6"></i>Q2</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

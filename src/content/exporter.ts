@@ -259,14 +259,15 @@ export async function executeExport(
   const hooks = captureHooks(overlay);
 
   if (action === 'download-svg') {
-    if (!record.vector || record.kind !== 'svg' || !record.element) {
+    const vectorSource = record.vectorElement ?? (record.kind === 'svg' ? record.element : null);
+    if (!record.vector || !vectorSource) {
       throw new ExportError(
         'SVG_NOT_AVAILABLE',
         'SVG non disponibile: questa visualizzazione non è vettoriale e viene esportata solo come PNG.',
       );
     }
     try {
-      const prepared = await serializeSvgElement(record.element as SVGSVGElement, {
+      const prepared = await serializeSvgElement(vectorSource as SVGSVGElement, {
         transparentBackground: settings.transparentBackground,
       });
       const blob = new Blob([prepared.text], { type: 'image/svg+xml;charset=utf-8' });

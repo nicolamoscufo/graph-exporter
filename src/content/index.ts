@@ -311,6 +311,10 @@ export class GraphExporterController {
           existing.vector = raw.vector;
           changed = true;
         }
+        if (existing.vectorElement !== raw.vectorElement) {
+          existing.vectorElement = raw.vectorElement;
+          changed = true;
+        }
         if (existing.label !== raw.label) {
           existing.label = raw.label;
           changed = true;
@@ -343,6 +347,7 @@ export class GraphExporterController {
         source: 'auto',
         pinned: false,
       };
+      if (raw.vectorElement) record.vectorElement = raw.vectorElement;
       if (raw.variant) record.variant = raw.variant;
       if (raw.limitation) record.limitation = raw.limitation;
       if (raw.limitationDetail) record.limitationDetail = raw.limitationDetail;

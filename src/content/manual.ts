@@ -2,7 +2,6 @@ import { boxFromPoints, clampBoxToViewport } from '../shared/geometry';
 import type { Box, CandidateKind } from '../shared/types';
 import {
   collectAccessibleFrameDocuments,
-  deepWalk,
   getVisibleComposedRect,
   isElement,
   isOverlayElement,
@@ -68,9 +67,11 @@ function pickIframe(iframe: HTMLIFrameElement): ManualPick {
 }
 
 /**
- * Classifica l'elemento scelto manualmente. Se è un contenitore con una sola
- * visualizzazione dominante (SVG, canvas, immagine o iframe) usa quella;
- * altrimenti esporta l'elemento intero tramite cattura schermo.
+ * Classifica l'elemento scelto manualmente senza sostituirlo con un figlio:
+ * l'utente vede evidenziato ciò che clicca e lo esporta intero. Se clicca
+ * direttamente un SVG (o una sua forma), canvas, immagine o iframe usa quel
+ * tipo specifico; qualsiasi altro contenitore viene catturato così com'è
+ * (inclusi eventuali titoli, etichette e bordi del wrapper).
  */
 export function classifyManualPick(target: Element): ManualPick {
   const tag = target.localName.toLowerCase();
@@ -80,34 +81,6 @@ export function classifyManualPick(target: Element): ManualPick {
     return { element: target, kind: 'image', vector: false, limitation: 'capture-only' };
   }
   if (tag === 'iframe') return pickIframe(target as HTMLIFrameElement);
-
-  const targetRect = target.getBoundingClientRect();
-  if (!(targetRect.width > 0) || !(targetRect.height > 0)) {
-    return { element: target, kind: 'html', vector: false, limitation: 'capture-only' };
-  }
-  const targetArea = targetRect.width * targetRect.height;
-  const dominant: Array<{ element: Element; ratio: number }> = [];
-
-  deepWalk(target, (element) => {
-    if (element === target) return;
-    const childTag = element.localName.toLowerCase();
-    if (childTag !== 'svg' && childTag !== 'canvas' && childTag !== 'img' && childTag !== 'iframe') return;
-    // Un SVG annidato dentro un altro SVG non è una visualizzazione a sé.
-    if (childTag === 'svg' && element.parentElement?.closest('svg')) return;
-    const rect = element.getBoundingClientRect();
-    if (!(rect.width > 0) || !(rect.height > 0)) return;
-    const ratio = (rect.width * rect.height) / targetArea;
-    if (ratio >= 0.55) dominant.push({ element, ratio });
-  });
-
-  if (dominant.length === 1) {
-    const only = dominant[0]!.element;
-    const onlyTag = only.localName.toLowerCase();
-    if (isSvgTag(only)) return { element: only, kind: 'svg', vector: true };
-    if (onlyTag === 'canvas') return { element: only, kind: 'canvas', vector: false };
-    if (onlyTag === 'img') return { element: only, kind: 'image', vector: false, limitation: 'capture-only' };
-    if (onlyTag === 'iframe') return pickIframe(only as HTMLIFrameElement);
-  }
   return { element: target, kind: 'html', vector: false, limitation: 'capture-only' };
 }
 

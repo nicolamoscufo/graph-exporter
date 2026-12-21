@@ -65,6 +65,7 @@ test.describe('Cattura a riquadri di elementi più grandi della viewport', () =>
 
     expect(await page.evaluate(() => getComputedStyle(document.getElementById('mock-header')!).opacity)).toBe('1');
     expect(await page.evaluate(() => getComputedStyle(document.getElementById('mock-composer')!).opacity)).toBe('1');
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById('absolute-overlay')!).opacity)).toBe('1');
 
     const download = await clickDownload(page, 'download-png');
     expect(download.suggestedFilename()).toMatch(/^chatgpt-graph-grafico-alto-a-strisce-\d{8}-\d{6}\.png$/);
@@ -92,9 +93,15 @@ test.describe('Cattura a riquadri di elementi più grandi della viewport', () =>
       expect(isBlue || isIndigo, `pixel y=${pngY}: ${pixel.join(',')}`).toBe(true);
     }
 
-    // Header e composer fissi vengono ripristinati dopo la cattura.
+    // Anche la fascia con position:absolute in basso (non rilevata come
+    // fixed/sticky) viene nascosta dinamicamente: la banda 6 resta blu.
+    expect(isNearColor(pixelAt(image, 420 * 2, 670 * 2), [59, 130, 246, 255], 10)).toBe(true);
+    expect(isNearColor(pixelAt(image, 420 * 2, 684 * 2), [59, 130, 246, 255], 10)).toBe(true);
+
+    // Header, composer e overlay assoluto vengono ripristinati dopo la cattura.
     expect(await page.evaluate(() => getComputedStyle(document.getElementById('mock-header')!).opacity)).toBe('1');
     expect(await page.evaluate(() => getComputedStyle(document.getElementById('mock-composer')!).opacity)).toBe('1');
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById('absolute-overlay')!).opacity)).toBe('1');
     await expect(page.locator('[data-cge-toast="success"]').last()).toContainText('PNG scaricato');
     await page.close();
   });
