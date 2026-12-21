@@ -30,8 +30,8 @@ function n(e) {
 		code: "inactive",
 		error: "La scheda non è attiva: porta in primo piano la scheda con il grafico e riprova."
 	} : /MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND|quota/i.test(t) ? {
-		code: "failed",
-		error: "Troppe catture ravvicinate: attendi un secondo e riprova."
+		code: "rate_limited",
+		error: "Troppe catture ravvicinate: attendi un istante e riprova."
 	} : {
 		code: "failed",
 		error: `Cattura schermo non riuscita${t ? `: ${t}` : "."}`
@@ -70,5 +70,5 @@ async function r(e) {
 }
 chrome.runtime.onMessage.addListener((t, n, i) => n.id !== chrome.runtime.id || !e(t) ? !1 : t.type === "CGE_PING" ? (i({
 	ok: !0,
-	version: "1.0.0"
+	version: "1.1.0"
 }), !1) : t.type === "CGE_CAPTURE_VISIBLE" && (r(n).then(i), !0));

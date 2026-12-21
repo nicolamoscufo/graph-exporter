@@ -1,4 +1,4 @@
-export type CaptureErrorCode = 'permission' | 'inactive' | 'failed';
+export type CaptureErrorCode = 'permission' | 'inactive' | 'rate_limited' | 'failed';
 
 export type RuntimeRequest =
   | { type: 'CGE_CAPTURE_VISIBLE' }
@@ -15,4 +15,4 @@ export function isRuntimeRequest(value: unknown): value is RuntimeRequest {
   return type === 'CGE_CAPTURE_VISIBLE' || type === 'CGE_START_MANUAL' || type === 'CGE_PING';
 }
 
-export const EXTENSION_VERSION = '1.0.0';
+export const EXTENSION_VERSION = '1.1.0';

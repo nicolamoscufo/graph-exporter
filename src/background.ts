@@ -40,8 +40,8 @@ function classifyCaptureError(error: unknown): CaptureFailure {
   }
   if (/MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND|quota/i.test(clean)) {
     return {
-      code: 'failed',
-      error: 'Troppe catture ravvicinate: attendi un secondo e riprova.',
+      code: 'rate_limited',
+      error: 'Troppe catture ravvicinate: attendi un istante e riprova.',
     };
   }
   return {

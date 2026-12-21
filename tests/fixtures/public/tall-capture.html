@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture cattura a strisce con overlay fissi</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+    <style>
+      html,
+      body {
+        height: 100%;
+        overflow: hidden;
+      }
+      body {
+        margin: 0;
+        padding: 0;
+        background: #0b1220;
+        color: #e5e7eb;
+      }
+      .mock-shell {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+      }
+      .mock-header {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        height: 52px;
+        padding: 0 22px;
+        border-bottom: 1px solid #343541;
+        background: #202123;
+        color: #ffffff;
+        font: 600 14px Arial, sans-serif;
+      }
+      .mock-main {
+        flex: 1;
+        overflow-y: auto;
+        padding-top: 52px;
+      }
+      .mock-content {
+        padding: 24px 56px 140px;
+      }
+      .mock-content .message {
+        width: fit-content;
+        max-width: 100%;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+      }
+      .mock-composer {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 60;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 72px;
+        border-top: 1px solid #374151;
+        background: #111827;
+        color: #9ca3af;
+        font: 600 13px Arial, sans-serif;
+      }
+      .tall-chart {
+        position: relative;
+        display: block;
+        width: 560px;
+        height: 1300px;
+        padding: 0;
+        overflow: hidden;
+        border-radius: 0;
+        background: #ffffff;
+        gap: 0;
+      }
+      .tall-chart .band {
+        position: absolute;
+        left: 0;
+        right: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #ffffff;
+        font: 700 22px Arial, sans-serif;
+        text-shadow: 0 1px 3px rgba(15, 23, 42, 0.45);
+      }
+      .tall-chart .edge-mark {
+        position: absolute;
+        left: 0;
+        width: 18px;
+        height: 100%;
+        background: repeating-linear-gradient(
+          180deg,
+          rgba(255, 255, 255, 0.35) 0 10px,
+          rgba(15, 23, 42, 0.35) 10px 20px
+        );
+      }
+    </style>
+  </head>
+  <body>
+    <div class="mock-shell">
+      <header class="mock-header" id="mock-header">Header fisso di ChatGPT — non deve essere catturato</header>
+      <main class="mock-main" id="mock-main">
+        <div class="mock-content">
+          <div class="message message--plain" data-message-author-role="assistant">
+            <div class="chart-container tall-chart" id="tall-chart" aria-label="Grafico alto a strisce">
+              <div class="band" style="top: 0; height: 100px; background: #ef4444">0</div>
+              <div class="band" style="top: 100px; height: 100px; background: #f97316">1</div>
+              <div class="band" style="top: 200px; height: 100px; background: #f59e0b">2</div>
+              <div class="band" style="top: 300px; height: 100px; background: #22c55e">3</div>
+              <div class="band" style="top: 400px; height: 100px; background: #10b981">4</div>
+              <div class="band" style="top: 500px; height: 100px; background: #06b6d4">5</div>
+              <div class="band" style="top: 600px; height: 100px; background: #3b82f6">6</div>
+              <div class="band" style="top: 700px; height: 100px; background: #6366f1">7</div>
+              <div class="band" style="top: 800px; height: 100px; background: #8b5cf6">8</div>
+              <div class="band" style="top: 900px; height: 100px; background: #d946ef">9</div>
+              <div class="band" style="top: 1000px; height: 100px; background: #ec4899">10</div>
+              <div class="band" style="top: 1100px; height: 100px; background: #f43f5e">11</div>
+              <div class="band" style="top: 1200px; height: 100px; background: #64748b">12</div>
+              <div class="edge-mark"></div>
+            </div>
+          </div>
+        </div>
+      </main>
+      <footer class="mock-composer" id="mock-composer">Composer fisso — non deve essere catturato</footer>
+    </div>
+  </body>
+</html>

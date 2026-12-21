@@ -20,9 +20,9 @@ servizi dell'estensione, nessuna telemetria, nessun codice remoto.
 | Rasterizzazione SVG | Gli SVG caricati come immagine non scaricano risorse esterne e la CSP della pagina può influire su blob URL. | Risorse incorporate, blob URL, rendering su canvas; in caso di errore si ricade sulla cattura visibile. |
 | Canvas | Il buffer può essere contaminato (tainted) da immagini cross-origin; il backing store può avere risoluzione diversa dal layout. | Export nativo dal buffer scalato con ridisegno ad alta qualità; in caso di errore/taint fallback a `captureVisibleTab`. Nessun SVG nativo per canvas. |
 | HTML / iframe / immagini | Layout, ombre, bordi, filtri e contenuti compositi non sono serializzabili in modo affidabile. | `captureVisibleTab` dal service worker + ritaglio in coordinate bitmap mappate da `innerWidth/innerHeight` a dimensione reale dello screenshot (copre DPR e zoom). |
-| Fuori viewport | `captureVisibleTab` cattura solo la viewport. | Scorrimento automatico (`scrollIntoView` istantaneo) e verifica di visibilità completa; se l'elemento è più grande della viewport si restituisce un errore leggibile, senza produrre file tagliati. |
+| Fuori viewport / elementi oversize | `captureVisibleTab` cattura solo la viewport. | Scorrimento automatico (`scrollIntoView` istantaneo) per elementi che stanno nella viewport; per elementi più grandi (in altezza, larghezza o entrambe), inclusi iframe alti e contenuti in iframe same-origin più piccoli del grafico, cattura a riquadri con stitching (`stitched-capture.ts`): griglia con sovrapposizione, scroll della catena di contenitori/finestre/frame, occultamento temporaneo di header/composer fissi o sticky estranei e ripristino nel `finally`. Se un riquadro non è rivelabile o l'output supera i limiti del canvas: errore leggibile, nessun file parziale. |
 | Iframe | Gli iframe same-origin sono accessibili; quelli cross-origin sono opachi. | Scansione ricorsiva dei documenti same-origin con coordinate composte; per iframe cross-origin con titolo/attributi da grafico si offre solo cattura dell'area visibile con limitazione segnalata. |
-| Permessi | `captureVisibleTab` richiede `<all_urls>` oppure `activeTab`. | Manifest di produzione minimale: `storage`, `activeTab`, `clipboardWrite`, host `https://chatgpt.com/*`. L'apertura del popup (gesto utente) concede `activeTab`; se la cattura non è autorizzata viene mostrato un messaggio con l'azione da compiere. I test E2E usano una variante del manifest con soli host locali e cattura abilitata, perché l'automazione headless non può cliccare l'icona del browser. |
+| Permessi | `captureVisibleTab` richiede `<all_urls>` oppure `activeTab`. | Manifest di produzione minimale: `storage`, `activeTab`, `clipboardWrite`, host `https://chatgpt.com/*`. L'apertura del popup (gesto utente) concede `activeTab`; se la cattura non è autorizzata viene mostrato un messaggio con l'azione da compiere. I test E2E usano una variante del manifest con `<all_urls>` e content script su `127.0.0.1`, perché l'automazione headless non può cliccare l'icona del browser; il manifest di produzione e il fallback senza `activeTab` sono verificati in `production-permission.spec.ts`. |
 
 ## Moduli
 
@@ -35,8 +35,13 @@ servizi dell'estensione, nessuna telemetria, nessun codice remoto.
   shadow DOM aperto e iframe same-origin.
 - `src/content/svg-export.ts`: serializzazione SVG autosufficiente e
   rasterizzazione PNG.
+- `src/content/capture-core.ts`: messaggi `CGE_CAPTURE_VISIBLE`, gestione errori
+  anche di rate limit, caricamento screenshot.
 - `src/content/capture.ts`: cattura visibile, scroll/verifica viewport,
-  ritaglio preciso, conversione in PNG.
+  ritaglio preciso, conversione in PNG, scelta tra cattura singola e stitching.
+- `src/content/stitched-capture.ts`: cattura a riquadri per elementi più grandi
+  della viewport o del frame, catena di scroll, occultamento/ripristino overlay
+  fissi della pagina, ricomposizione su canvas.
 - `src/content/canvas-export.ts`: export nativo del canvas.
 - `src/content/exporter.ts`: orchestrazione azioni, fallback e nomi file.
 - `src/content/overlay.ts` + `styles.ts`: Shadow DOM, toolbar, toast,
@@ -68,3 +73,5 @@ servizi dell'estensione, nessuna telemetria, nessun codice remoto.
 - **M3** – Toolbar Shadow DOM, popup impostazioni, selezione manuale.
 - **M4** – Test unitari ed E2E Playwright su Chromium; verifica file e appunti.
 - **M5** – Icone, build di produzione, `dist/`, ZIP, README e risultati test.
+- **M6** – Cattura a riquadri (stitching) per elementi oltre la viewport, iframe
+  alti e overlay fissi; release 1.1.0.

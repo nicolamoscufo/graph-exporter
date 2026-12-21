@@ -1,0 +1,90 @@
+import type { RuntimeResponse } from '../shared/messages';
+import { ExportError } from './errors';
+
+export interface CaptureOverlayHooks {
+  /** Nasconde toolbar, evidenziazioni e HUD prima dello screenshot. */
+  hideOverlay: () => void;
+  /** Ripristina l'overlay dopo lo screenshot. */
+  showOverlay: () => void;
+}
+
+const CAPTURE_TIMEOUT_MS = 10_000;
+
+/** Richiede al service worker uno screenshot PNG della viewport visibile. */
+export function requestVisibleCapture(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+    const timer = setTimeout(() => {
+      finish(() => reject(new ExportError('CAPTURE_FAILED', 'Il service worker non ha risposto in tempo.')));
+    }, CAPTURE_TIMEOUT_MS);
+
+    try {
+      chrome.runtime.sendMessage({ type: 'CGE_CAPTURE_VISIBLE' }, (response: RuntimeResponse | undefined) => {
+        const lastError = chrome.runtime.lastError;
+        if (lastError) {
+          finish(() =>
+            reject(
+              new ExportError(
+                'CAPTURE_FAILED',
+                lastError.message ?? 'Impossibile comunicare con il service worker dell’estensione.',
+              ),
+            ),
+          );
+          return;
+        }
+        if (!response) {
+          finish(() => reject(new ExportError('CAPTURE_FAILED', 'Nessuna risposta dal service worker dell’estensione.')));
+          return;
+        }
+        if (!response.ok) {
+          if (response.code === 'permission') {
+            finish(() =>
+              reject(
+                new ExportError(
+                  'CAPTURE_PERMISSION',
+                  'Cattura schermo non consentita su questa scheda. Apri il popup dell’estensione cliccando la sua icona, poi riprova.',
+                ),
+              ),
+            );
+          } else if (response.code === 'inactive') {
+            finish(() => reject(new ExportError('CAPTURE_INACTIVE', response.error)));
+          } else if (response.code === 'rate_limited') {
+            finish(() => reject(new ExportError('CAPTURE_RATE_LIMITED', response.error)));
+          } else {
+            finish(() => reject(new ExportError('CAPTURE_FAILED', response.error)));
+          }
+          return;
+        }
+        if (!response.dataUrl) {
+          finish(() => reject(new ExportError('CAPTURE_FAILED', 'Lo screenshot non contiene dati immagine.')));
+          return;
+        }
+        finish(() => resolve(response.dataUrl as string));
+      });
+    } catch (error) {
+      finish(() =>
+        reject(
+          new ExportError(
+            'CAPTURE_FAILED',
+            error instanceof Error ? error.message : 'Chiamata di cattura non riuscita.',
+          ),
+        ),
+      );
+    }
+  });
+}
+
+export function loadScreenshot(dataUrl: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new ExportError('CAPTURE_FAILED', 'Lo screenshot ricevuto non è un’immagine valida.'));
+    image.src = dataUrl;
+  });
+}

@@ -1,5 +1,4 @@
 import {
-  boxFromEdges,
   chooseViewportMapping,
   isEffectivelyInViewport,
   isLargerThanViewport,
@@ -8,100 +7,18 @@ import {
   validateOutputSize,
   type ViewportMappingMetrics,
 } from '../shared/geometry';
-import type { RuntimeResponse } from '../shared/messages';
 import type { Box } from '../shared/types';
-import { checkComposedVisibility, scrollIntoViewInstant, waitFrames } from './dom';
+import { loadScreenshot, requestVisibleCapture, type CaptureOverlayHooks } from './capture-core';
+import { checkComposedVisibility, getComposedRect, scrollIntoViewInstant, waitFrames } from './dom';
 import { ExportError } from './errors';
+import { captureStitchedElementToPng, getRevealableViewport } from './stitched-capture';
 import { canvasToPngBlob, type RasterizedPng } from './svg-export';
 
-export interface CaptureOverlayHooks {
-  /** Nasconde toolbar, evidenziazioni e HUD prima dello screenshot. */
-  hideOverlay: () => void;
-  /** Ripristina l'overlay dopo lo screenshot. */
-  showOverlay: () => void;
-}
+export type { CaptureOverlayHooks } from './capture-core';
 
 export interface CaptureOptions extends CaptureOverlayHooks {
   scale: number;
   targetDocument?: Document;
-}
-
-const CAPTURE_TIMEOUT_MS = 10_000;
-
-function requestVisibleCapture(): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (fn: () => void): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      fn();
-    };
-    const timer = setTimeout(() => {
-      finish(() => reject(new ExportError('CAPTURE_FAILED', 'Il service worker non ha risposto in tempo.')));
-    }, CAPTURE_TIMEOUT_MS);
-
-    try {
-      chrome.runtime.sendMessage({ type: 'CGE_CAPTURE_VISIBLE' }, (response: RuntimeResponse | undefined) => {
-        const lastError = chrome.runtime.lastError;
-        if (lastError) {
-          finish(() =>
-            reject(
-              new ExportError(
-                'CAPTURE_FAILED',
-                lastError.message ?? 'Impossibile comunicare con il service worker dell’estensione.',
-              ),
-            ),
-          );
-          return;
-        }
-        if (!response) {
-          finish(() => reject(new ExportError('CAPTURE_FAILED', 'Nessuna risposta dal service worker dell’estensione.')));
-          return;
-        }
-        if (!response.ok) {
-          if (response.code === 'permission') {
-            finish(() =>
-              reject(
-                new ExportError(
-                  'CAPTURE_PERMISSION',
-                  'Cattura schermo non consentita su questa scheda. Apri il popup dell’estensione cliccando la sua icona, poi riprova.',
-                ),
-              ),
-            );
-          } else if (response.code === 'inactive') {
-            finish(() => reject(new ExportError('CAPTURE_INACTIVE', response.error)));
-          } else {
-            finish(() => reject(new ExportError('CAPTURE_FAILED', response.error)));
-          }
-          return;
-        }
-        if (!response.dataUrl) {
-          finish(() => reject(new ExportError('CAPTURE_FAILED', 'Lo screenshot non contiene dati immagine.')));
-          return;
-        }
-        finish(() => resolve(response.dataUrl as string));
-      });
-    } catch (error) {
-      finish(() =>
-        reject(
-          new ExportError(
-            'CAPTURE_FAILED',
-            error instanceof Error ? error.message : 'Chiamata di cattura non riuscita.',
-          ),
-        ),
-      );
-    }
-  });
-}
-
-function loadScreenshot(dataUrl: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new ExportError('CAPTURE_FAILED', 'Lo screenshot ricevuto non è un’immagine valida.'));
-    image.src = dataUrl;
-  });
 }
 
 /**
@@ -233,24 +150,29 @@ export async function prepareElementForCapture(element: Element): Promise<Prepar
   }
   throw new ExportError(
     'CAPTURE_OFFSCREEN',
-    `L’elemento non è completamente visibile nella viewport o nel contenitore iframe (${Math.round(raw.width)}×${Math.round(raw.height)} px). Riduci lo zoom o ingrandisci la finestra e riprova.`,
+    `L’elemento non è completamente visibile nella viewport o nel contenitore iframe (${Math.round(raw.width)}×${Math.round(raw.height)} px). Riduci lo zoom, ingrandisci la finestra o seleziona un’area più piccola con la selezione manuale.`,
   );
 }
 
-/** Esporta un elemento tramite cattura visibile e ritaglio ad alta precisione. */
+/**
+ * Esporta un elemento tramite cattura visibile e ritaglio ad alta precisione.
+ * Se l'elemento supera la viewport viene catturato a riquadri con stitching,
+ * evitando header/footer fissi o sticky e sovrapposizioni.
+ */
 export async function captureVisibleElementToPng(
   element: Element,
   options: CaptureOptions,
 ): Promise<RasterizedPng & { scrolled: boolean }> {
+  if (!element.isConnected) {
+    throw new ExportError('NO_ELEMENT', 'L’elemento non è più presente nella pagina.');
+  }
+  const raw = getComposedRect(element);
+  const revealable = getRevealableViewport(element);
+  if (raw.width > revealable.width + 1 || raw.height > revealable.height + 1) {
+    const stitched = await captureStitchedElementToPng(element, options);
+    return { ...stitched, scrolled: true };
+  }
   const prepared = await prepareElementForCapture(element);
   const result = await captureViewportRectToPng(prepared.rect, options);
   return { ...result, scrolled: prepared.scrolled };
-}
-
-export function isRectInsideViewport(rect: Box): boolean {
-  return isEffectivelyInViewport(rect, window.innerWidth, window.innerHeight, 0.75);
-}
-
-export function viewportBox(): Box {
-  return boxFromEdges(0, 0, window.innerWidth, window.innerHeight);
 }

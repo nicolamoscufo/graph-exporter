@@ -154,7 +154,7 @@ test.describe('Rilevamento dinamico', () => {
     await page.close();
   });
 
-  test('fuori viewport: scorrimento automatico e cattura completa; elemento oversize: errore leggibile', async () => {
+  test('fuori viewport: scorrimento automatico e cattura completa; elemento oversize: cattura a riquadri', async () => {
     const page = await session.context.newPage();
     await page.setViewportSize({ width: 900, height: 700 });
     await page.goto(`${BASE_URL}/offscreen.html`);
@@ -189,8 +189,10 @@ test.describe('Rilevamento dinamico', () => {
       Array.from({ length: 240 }, (_, i) => pixelAt(image, 40 + i, 46)).some(([r, g, b]) => r < 90 && g < 100 && b < 120),
     ).toBe(true);
 
-    // Elemento più grande della viewport: nessun file parziale, errore leggibile.
+    // Elemento più grande della viewport (1200×900 in 900×700): cattura a
+    // riquadri (2×2) senza errore e senza tagli, con dimensioni 2400×1800 a 2x.
     await page.locator('#oversized-chart').scrollIntoViewIfNeeded();
+    const bigCenters = await barCenters(page, '#oversized-chart');
     const bigBox = await page.locator('#oversized-chart').boundingBox();
     expect(bigBox).not.toBeNull();
     const left = Math.max(bigBox!.x, 0);
@@ -201,19 +203,14 @@ test.describe('Rilevamento dinamico', () => {
     await expect(toolbar(page)).toHaveAttribute('aria-label', /Grafico gigante/);
     await expectToolbarVisible(page);
 
-    let downloads = 0;
-    const onDownload = (): void => {
-      downloads += 1;
-    };
-    page.on('download', onDownload);
-    await toolbarButton(page, 'download-png').click();
-    const errorToast = page.locator('[data-cge-toast="error"]').last();
-    await expect(errorToast).toContainText('Errore:', { timeout: 8000 });
-    await expect(errorToast).toContainText('più grande della viewport');
-    await expect(errorToast).toContainText('riduci lo zoom');
-    await page.waitForTimeout(600);
-    expect(downloads).toBe(0);
-    page.off('download', onDownload);
+    const bigDownload = await clickDownload(page, 'download-png');
+    const bigImage = await readPng((await bigDownload.path())!);
+    expect([bigImage.width, bigImage.height]).toEqual([2400, 1800]);
+    expect(isNearColor(pixelAt(bigImage, bigCenters.one.x * 2, bigCenters.one.y * 2), [239, 68, 68, 255], 10)).toBe(true);
+    expect(isNearColor(pixelAt(bigImage, bigCenters.two.x * 2, bigCenters.two.y * 2), [59, 130, 246, 255], 10)).toBe(true);
+    // Sfondo in alto a sinistra (dentro il bordo arrotondato) e angolo opposto.
+    expect(isNearColor(pixelAt(bigImage, 40, 20), [248, 250, 252, 255], 6)).toBe(true);
+    await expect(page.locator('[data-cge-toast="success"]').last()).toContainText('PNG scaricato');
     await page.close();
   });
 });

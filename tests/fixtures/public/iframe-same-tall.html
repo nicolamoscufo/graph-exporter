@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture iframe same-origin con contenuto più alto del frame</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+    <style>
+      .chart-frame--short {
+        width: 480px;
+        height: 300px;
+      }
+    </style>
+  </head>
+  <body class="theme-light">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Iframe alto same-origin</h1>
+        <span class="page-note">Il grafico interno è più alto della viewport dell’iframe</span>
+      </header>
+      <div class="chat">
+        <div class="message message--plain" data-message-author-role="assistant">
+          <iframe
+            id="same-frame-tall"
+            class="chart-frame chart-frame--short"
+            title="Grafico alto incorporato"
+            src="/iframe-same-tall-inner.html"
+          ></iframe>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

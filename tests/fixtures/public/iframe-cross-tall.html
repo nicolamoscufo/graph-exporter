@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture iframe cross-origin alto</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+    <style>
+      .chart-frame--tall {
+        width: 500px;
+        height: 1100px;
+      }
+    </style>
+  </head>
+  <body class="theme-light">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Iframe cross-origin alto</h1>
+        <span class="page-note">Cattura a strisce dell’iframe, solo area visibile</span>
+      </header>
+      <div class="chat">
+        <div class="message message--plain" data-message-author-role="assistant">
+          <iframe
+            id="cross-frame-tall"
+            class="chart-frame chart-frame--tall"
+            title="Grafico cross-origin alto"
+            src="http://127.0.0.1:4174/iframe-cross-inner.html"
+          ></iframe>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
