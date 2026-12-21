@@ -1,0 +1,339 @@
+# ChatGPT Graph Exporter
+
+Estensione **Chrome Manifest V3** che riconosce ed esporta i grafici, i diagrammi, le visualizzazioni interattive e le immagini presenti nelle risposte di ChatGPT su [`chatgpt.com`](https://chatgpt.com/).
+
+Tutto viene elaborato **localmente nel browser**: nessuna telemetria, nessun server dell'estensione, nessun codice remoto. Le uniche richieste di rete sono quelle effettuate dalla pagina stesso per leggere risorse già presenti nella risposta (ad esempio un font o un'immagine interna a un SVG), quando accessibili.
+
+![Toolbar sul grafico SVG di esempio](docs/screenshots/toolbar-svg.png)
+
+| Popup · tema chiaro | Popup · tema scuro |
+| --- | --- |
+| ![Popup chiaro](docs/screenshots/popup-light.png) | ![Popup scuro](docs/screenshots/popup-dark.png) |
+
+---
+
+## Caratteristiche
+
+- **Rilevamento automatico e dinamico** di SVG, Canvas, diagrammi Mermaid, grafici HTML/CSS, immagini raster e iframe same-origin o cross-origin con indizi da grafico.
+- **Toolbar discreta** in Shadow DOM, visibile solo al passaggio del mouse o al focus da tastiera, con:
+  - **Copia PNG** negli appunti (utile per Obsidian, Word e altri editor);
+  - **Scarica PNG** a **1x / 2x / 4x**;
+  - **Scarica SVG** solo quando la visualizzazione è realmente vettoriale (SVG, anche dentro iframe same-origin o Shadow DOM aperto).
+- **Preservazione dell'aspetto**: stili calcolati incorporati nell'SVG, colori, font, dimensioni, proporzioni, gradienti, clip-path, marker, tema chiaro/scuro e sfondo effettivo.
+- **Risorse SVG autonome**: font `@font-face` e immagini interne vengono incorporati come data URL quando accessibili; script, gestori di eventi e riferimenti pericolosi vengono rimossi.
+- **Cattura visibile ad alta precisione** per HTML, iframe, immagini e canvas non leggibili: `chrome.tabs.captureVisibleTab` dal service worker + ritaglio mappato su bitmap/viewport, con gestione di `devicePixelRatio`, zoom reale del browser (testato 125%, 150%), DPR frazionari (1.5, 1.875, 2) e scrollbar.
+- **Selezione manuale** di un elemento o di un'area rettangolare, con evidenziazione visiva e HUD dedicato, per grafici non riconosciuti automaticamente o sotto soglia.
+- **Robustezza dinamica**: streaming, navigazione SPA (`pushState`), DOM sostituito, Shadow DOM aperti anche creati in ritardo, iframe same-origin, prevenzione di toolbar duplicate.
+- **Errori leggibili** e fallback: nessun file parziale o tagliato; limitazioni segnalate (iframe cross-origin, elementi più grandi della viewport, sfondo trasparente non disponibile nelle catture).
+- **Permessi minimi**: `storage`, `activeTab`, `clipboardWrite`; host solo `https://chatgpt.com/*`.
+- **Popup impostazioni** in italiano, adattivo a tema chiaro/scuro, con layout entro i 600 px di altezza di Chrome.
+
+---
+
+## Installazione
+
+### 1. Dal pacchetto ZIP (consigliato)
+
+Il pacchetto pronto è:
+
+```
+release/chatgpt-graph-exporter-1.0.0.zip
+```
+
+1. Estrai lo ZIP in una cartella permanente (Chrome non installa direttamente uno ZIP non firmato: va estratto).
+2. Apri `chrome://extensions` (su Edge `edge://extensions`, su Brave `brave://extensions`).
+3. Attiva **Modalità sviluppatore**.
+4. Clicca **Carica estensione non pacchettizzata** e seleziona la cartella appena estratta (deve contenere `manifest.json`).
+5. Apri o ricarica `https://chatgpt.com/`.
+
+In alternativa, la cartella [`dist/`](dist/) nel repository è già pronta per essere caricata con lo stesso procedimento.
+
+> **Prima apertura del popup e permesso `activeTab`.** Chrome concede il permesso temporaneo `activeTab` quando l'utente apre il popup dell'estensione (clic sull'icona). Per SVG, canvas nativi e conversione SVG→PNG non serve; per le esportazioni tramite cattura schermo (grafici HTML, iframe, immagini, canvas contaminati) apri il popup una volta sulla scheda di ChatGPT. Se la cattura non è ancora autorizzata, l'estensione mostra un messaggio leggibile che spiega cosa fare, senza produrre file parziali. Dopo una ricarica completa della pagina ripeti l'apertura del popup.
+
+### 2. Da sorgente
+
+Requisiti: Node.js 20+ (sviluppato con Node 24.21) e npm.
+
+```bash
+npm install
+npm run build
+```
+
+Carica la cartella `dist/` da `chrome://extensions` con **Carica estensione non pacchettizzata**.
+
+Per lo sviluppo con ricompilazione automatica:
+
+```bash
+npm run dev
+```
+
+### Compatibilità
+
+- Chrome / Chromium / Edge / Brave basati su Chromium con Manifest V3 e `minimum_chrome_version: 116`.
+- La suite E2E è stata eseguita su **Chromium 161 (Chrome for Testing)** in ambiente Linux. Il manifest e le API usate sono standard Chromium; **Edge, Brave e Windows non sono stati testati separatamente** in questo ambiente.
+- Firefox e Safari non sono supportati (mancano `captureVisibleTab` con queste modalità e API clipboard compatibili).
+
+---
+
+## Uso
+
+### Toolbar al passaggio del mouse
+
+Passa il mouse su un grafico riconosciuto: la toolbar compare sopra il grafico (o sotto / all'interno se lo spazio nella viewport non basta). I pulsanti sono:
+
+| Pulsante | Azione |
+| --- | --- |
+| **Copia PNG** | Copia un'immagine PNG negli appunti tramite Clipboard API (`image/png`). |
+| **Scarica PNG** | Scarica `<nome>.png` nella cartella Download del browser, alla qualità configurata (1x/2x/4x). |
+| **Scarica SVG** | Visibile solo per SVG vettoriali. Scarica un file SVG autonomo con stili calcolati inline. |
+
+Il **formato predefinito** scelto nel popup decide quale download è evidenziato e messo per primo (dopo Copia PNG): PNG sempre, SVG solo se vettoriale.
+
+I file scaricati hanno nome `chatgpt-graph-<etichetta>-AAAAMMGG-HHmmss.<png|svg>` (timestamp locale).
+
+### Tastiera
+
+1. Porta il focus su un grafico con `Tab` (i candidati automatici ricevono `tabindex="0"`; l'attributo viene rimosso quando il grafico non è più candidato).
+2. La toolbar appare e un riquadro indica il bersaglio.
+3. `Tab` porta al primo pulsante; `Enter`/`Spazio` portano al pulsante predefinito.
+4. Nella toolbar: `←`/`→`/`↑`/`↓`, `Home`, `End` spostano il focus; `Enter` esegue; `Esc` chiude e riporta il focus al grafico.
+
+### Selezione manuale
+
+Dal popup clicca **Seleziona elemento o area**:
+
+- **Modalità Elemento**: passa il mouse sulla pagina, il riquadro blu evidenzia l'elemento sotto il puntatore; clicca per selezionarlo. Se il puntatore è dentro un SVG viene selezionato l'intero SVG. Se l'elemento scelto è un contenitore con una sola visualizzazione dominante (SVG, canvas, immagine o iframe) viene esportata quella; altrimenti l'elemento intero viene catturato. Il clic non attiva link o gestori della pagina.
+- **Modalità Area**: clicca **Area** nell'HUD e trascina un rettangolo; l'esportazione sarà sempre una cattura PNG dell'area.
+- `Esc`, **Annulla**, un clic fuori dalla toolbar o lo scorrimento con un'area selezionata annullano la selezione. Lo scorrimento con un elemento selezionato è consentito: la toolbar segue l'elemento.
+
+La selezione manuale ignora le soglie automatiche: è il modo previsto per SVG piccoli, grafici con classi non riconosciute, canvas/iframe/immagini non rilevati.
+
+### Impostazioni del popup
+
+| Impostazione | Valori | Comportamento |
+| --- | --- | --- |
+| **Qualità PNG** | `1x`, `2x` (predefinito), `4x` | Dimensione output = pixel CSS dell'elemento × fattore, arrotondata. |
+| **Formato predefinito** | `PNG` (predefinito), `SVG` | Evidenzia e ordina il download predefinito; SVG resta disponibile solo per i vettoriali. |
+| **Sfondo trasparente** | spento (predefinito) / acceso | Quando supportato (SVG, canvas nativi): nessuno sfondo aggiunto. Per le catture schermo è ignorato con nota informativa. |
+| **Rilevamento automatico** | acceso (predefinito) / spento | Se spento, rimuove candidati, toolbar, `tabindex` aggiunti e osserva solo la navigazione; la selezione manuale resta disponibile. |
+
+Le impostazioni sono salvate in `chrome.storage.local` (nessuna sincronizzazione cloud) e applicate subito alle schede aperte.
+
+---
+
+## Rilevamento
+
+Il content script analizza solo i messaggi dell'assistente (`[data-message-author-role="assistant"]`) quando presenti. Se i contenitori non ci sono (ad esempio DOM modificato) analizza il documento, ma su `chatgpt.com` solo in presenza di un composer: nella landing page pubblica non mostra toolbar. Sui domini delle fixture analizza il documento.
+
+| Tipo | Come viene riconosciuto | Note / esclusioni |
+| --- | --- | --- |
+| **SVG** | `<svg>` radice visibile con dimensione ≥ 160×80 e area ≥ 12.800 px², oppure striscia ≥ 280×60 e area ≥ 16.800 px². | Esclusi SVG annidati, nascosti, `aria-hidden`, dentro controlli/navigazione/`code`, o con nomi/contesto decorativi (`icon`, `logo`, `avatar`, `emoji`, `spinner`, …). Mermaid riconosciuto tramite contenitore `.mermaid`/`[data-processed]`, id/classe `mermaid`, `aria-roledescription` o nomi specifici. |
+| **Canvas** | `<canvas>` visibile ≥ 160×80 (stesse soglie SVG) con backing store non nullo. | Esclusi canvas piccoli/decorativi o in controlli. Export nativo dal buffer, fallback a cattura. |
+| **Grafico HTML/CSS** | Contenitore con indizi in `class`, `id`, `data-testid`, `data-chart`, `data-chart-type`, `data-visualization`, `aria-roledescription`, `aria-label` o `role` (token come `chart`, `recharts`, `plotly`, `highcharts`, `vega`, `observablehq`, `echarts`, `apexcharts`, `diagram`, `mermaid`, `heatmap`, `treemap`, `sankey`, `grafico`, `diagramma`, `visualizzazione`, …), almeno un figlio e dimensione ≥ 160×80. | Se contiene un candidato più specifico (SVG, canvas, immagine, iframe o contenitore più interno) vince il discendente. Un contenitore vuoto o un semplice testo con classe `chart` non viene rilevato. |
+| **Immagini** | `<img>` visibile ≥ 120×80 e area ≥ 9.600 px², oppure ≥ 240×60 e area ≥ 14.400 px². | Esclusi avatar, loghi, icone, immagini `role="presentation|none"`, immagini dentro controlli o fuori dai messaggi dell'assistente (quando i contenitori assistant esistono). |
+| **Iframe** | Accessibile same-origin: scansione ricorsiva del documento interno (max 2 livelli) e del suo Shadow DOM; il candidato è la visualizzazione interna. Cross-origin (o same-origin senza candidati interni): solo se titolo, `aria-label`, `name`, classe/id, `src` o `data-chart`/`data-cge-chart` suggeriscono un grafico; dimensione ≥ 200×120. | Iframe cross-origin: cattura dell'area visibile, nessun SVG, nota **Solo area visibile** nella toolbar. |
+| **Shadow DOM** | Traversal ricorsivo degli open shadow root (`element.shadowRoot`) con observer dedicati; heartbeat ogni ~900 ms per cogliere `attachShadow` tardivi. | Gli shadow root chiusi non sono accessibili per definizione. |
+
+**Dinamica**: `MutationObserver` con debounce 160 ms e max-wait 700 ms (streaming continuo), riconciliazione `Element → record`, heartbeat per URL e shadow root tardivi, eventi `popstate`/`hashchange`. Un solo host overlay e una sola toolbar vengono creati e riutilizzati; listener, `tabindex` e attributi aggiunti vengono rimossi quando il candidato sparisce.
+
+---
+
+## Strategia di esportazione
+
+| Tipo | PNG | SVG | Trasparenza |
+| --- | --- | --- | --- |
+| **SVG** | Serializzazione → rasterizzazione su canvas (blob SVG → immagine). Se fallisce, fallback a cattura visibile. | Serializzazione vettoriale autonoma. | Supportata: con sfondo trasparente nessun rect viene iniettato; altrimenti viene aggiunto un rect con lo sfondo effettivo. |
+| **Canvas** | Export nativo dal backing store ridisegnato a `CSS × scala`; se il canvas è contaminato (cross-origin) o la lettura fallisce → cattura visibile. | Non disponibile. | Supportata nell'export nativo (alpha preservato); non nella cattura. |
+| **HTML/CSS** | Cattura visibile + ritaglio. | Non disponibile. | Non supportata (lo screenshot è opaco); nota informativa. |
+| **Iframe** | Cattura visibile del riquadro (o SVG/Canvas interno se same-origin e rilevato). | Solo se il candidato è l'SVG interno di un iframe same-origin. | Come sopra. |
+| **Immagine raster** | Cattura visibile + ritaglio (WYSIWYG, bordi/ombra inclusi). | Non disponibile. | Non supportata; nota informativa. |
+| **Area manuale** | Cattura visibile + ritaglio. | Non disponibile. | Non supportata; nota informativa. |
+
+### SVG serializzato
+
+- Clonazione dell'SVG e inline degli **stili calcolati** (fill, stroke, marker, clip-path, mask, filtri, tipografia, transform, geometria delle forme, …). Per il contenuto HTML dentro `<foreignObject>` viene copiato un sottoinsieme ampio di proprietà CSS.
+- Riferimenti interni `url(#id)` normalizzati (anche se `getComputedStyle` li serializza come URL assoluti del documento); `xmlns` e `xmlns:xlink` presenti; `width`/`height` espliciti e `viewBox` preservato (o `0 0 larghezza altezza` se assente).
+- **Font**: le regole `@font-face` utilizzate vengono cercate nei fogli di stile accessibili (documento, shadow root, `<style>` dell'SVG) e incorporate come data URL se il file è recuperabile (limiti: 2 MB per regola, 5 MB totali, max 10 regole). In caso contrario restano la famiglia e le metriche calcolate.
+- **Immagini** `<image>`: sostituite con data URL se recuperabili (limiti: 6 MB ciascuna, 12 MB totali). Se una risorsa non è incorporabile, il PNG prova la cattura visibile; l'SVG scaricato mantiene l'URL assoluto e mostra una nota.
+- **Sanitizzazione**: rimozione di `<script>`, `iframe`/`object`/`embed` dentro `foreignObject`, attributi `on*`, URL `javascript:` e `@import` nei fogli di stile interni.
+- **Sfondo effettivo**: composizione dei `background-color` degli antenati (attraversando shadow host e iframe same-origin), con fallback bianco o scuro in base a `color-scheme`/`prefers-color-scheme`. Gradient e immagini di sfondo della pagina non vengono replicati nell'SVG: viene usato il colore di sfondo composito.
+
+### Cattura visibile
+
+1. L'elemento viene portato al centro della viewport con `scrollIntoView` istantaneo e se ne verifica la visibilità completa, anche attraverso iframe same-origin.
+2. L'overlay (toolbar, HUD, evidenziazioni, toast) viene nascosto con `display:none` per due frame, poi viene richiesto lo screenshot al service worker.
+3. Il rettangolo CSS viene mappato nei pixel reali dello screenshot usando il rapporto **bitmap / viewport** (non solo `devicePixelRatio`): questo copre DPR frazionari, zoom del browser e arrotondamenti. La viewport di mappatura viene scelta confrontando la larghezza della bitmap con `innerWidth × DPR` e `clientWidth × DPR`, per gestire anche scrollbar classiche che riducono lo spazio di layout.
+4. Il ritaglio viene ridisegnato alla dimensione `round(larghezza CSS × scala) × round(altezza CSS × scala)` con interpolazione ad alta qualità e codificato in PNG.
+
+---
+
+## Limiti reali e trasparenza
+
+- **Permesso `activeTab` per la cattura**: con il manifest minimale, `captureVisibleTab` funziona solo dopo che l'utente ha aperto il popup sulla scheda (gesto utente). L'estensione non dichiara `<all_urls>`. Se la cattura non è autorizzata viene mostrato un errore leggibile e nessun file viene creato. SVG, canvas nativi e SVG→PNG funzionano senza questo passaggio.
+- **Nessun SVG nativo per Canvas, immagini, HTML o iframe**: il pulsante Scarica SVG è nascosto. Non viene mai proposto un finto SVG.
+- **Catture e risoluzione**: lo screenshot ha la risoluzione fisica dello schermo per l'area visibile. Se il fattore richiesto supera i pixel dello screenshot, il PNG viene ridimensionato con interpolazione (non vengono inventati dettagli). Canvas e SVG vengono ridisegnati alla risoluzione richiesta dal loro contenuto vettoriale/backing store.
+- **Canvas nativo e decorazioni CSS**: l'export nativo usa il buffer del canvas; `border-radius`, `box-shadow`, filtri CSS o overlay HTML sopra il canvas non vengono inclusi (il fallback di cattura li includerebbe solo se il canvas fosse illeggibile). Un canvas con backing store inferiore a `CSS × scala` viene sovracampionato.
+- **Immagini raster**: esportate tramite cattura visibile (qualità limitata dallo schermo), non dal file originale. Bordi arrotondati, ombre e filtri CSS sono inclusi nella cattura.
+- **Fuori viewport**: un elemento normale viene scrollato automaticamente e catturato per intero. Un elemento **più grande della viewport** (o di un iframe che lo contiene) non può essere catturato senza tagli: viene mostrato un errore che suggerisce di ridurre lo zoom o ingrandire la finestra e **nessun file** viene creato. Le selezioni manuali ad area vengono annullate se la pagina scorre o cambia dimensione.
+- **Iframe cross-origin**: il contenuto interno è opaco. Sono rilevati solo con indizi da grafico e sono esportabili solo tramite cattura dell'area visibile, con nota **Solo area visibile**. Il contenuto ritagliato dal iframe stesso non è recuperabile. Iframe same-origin sono attraversati ricorsivamente (max 2 livelli). Trasformazioni CSS degli iframe non sono gestite nella mappatura delle coordinate.
+- **Font**: l'incorporamento dipende dall'accessibilità e dalle regole CORS delle risorse; font di sistema o non recuperabili restano come stack `font-family` calcolato. `@font-face` con molti subset/unicode-range può superare i limiti e non essere incorporato.
+- **SVG complessi**: `<foreignObject>` con layout HTML complesso è supportato in modo best-effort; se la rasterizzazione fallisce, il PNG ricade sulla cattura visibile. La CSP della pagina può bloccare blob/immagini: in tal caso si usa il fallback. L'SVG esportato include molti stili inline (file più grandi ma autoconsistenti).
+- **Sfondi**: per l'SVG viene replicato solo il colore di sfondo composito, non gradienti o immagini di sfondo della pagina. Le catture includono tutto ciò che è visibile.
+- **Clipping da contenitori `overflow:hidden`**: la verifica di visibilità copre viewport, frame e scrollbar; un elemento tagliato solo da un antenato con `overflow:hidden` (non scrollabile) può apparire tagliato nella cattura. Non è stato testato un caso di questo tipo.
+- **Rilevamento euristico**: soglie e parole chiave possono mancare visualizzazioni con classi inedite o molto piccole, o rilevare contenitori con nomi simili a grafici. La selezione manuale è il fallback previsto. Il DOM di ChatGPT può cambiare: i test E2E usano fixture fedeli ma non garantiscono ogni futura versione dell'interfaccia.
+- **ChatGPT reale**: non è stata disponibile una sessione autorizzata in questo ambiente. Il test live opzionale è incluso ma **saltato** (vedi [Test live](#test-live-chatgpt)). Su `chatgpt.com` senza sessione, in headless, è stata osservata una pagina di verifica ("Ci siamo quasi…"): il content script si è inizializzato (overlay presente, nessun errore JS) ma nessun grafico era verificabile. Nessun tentativo di aggirare la verifica o l'autenticazione.
+- **Piattaforme**: testato solo Chromium 161 su Linux. Edge, Brave e Windows usano le stesse API Chromium MV3 ma non sono stati eseguiti qui.
+
+---
+
+## Privacy e permessi
+
+| Permesso / host | Perché è necessario |
+| --- | --- |
+| `storage` | Salvare le quattro impostazioni in `chrome.storage.local`. |
+| `activeTab` | Consentire `chrome.tabs.captureVisibleTab` sulla scheda attiva dopo l'apertura del popup, senza chiedere `<all_urls>`. |
+| `clipboardWrite` | Scrivere PNG `image/png` negli appunti tramite Clipboard API. |
+| `host_permissions: https://chatgpt.com/*` | Iniettare il content script e leggere la scheda ChatGPT. |
+
+- **Nessuna telemetria**, nessun analytics, nessun invio di dati a server dell'estensione.
+- **Nessuna sincronizzazione cloud** delle impostazioni (`storage.local`, non `storage.sync`).
+- **Nessun codice remoto**: tutti gli script sono inclusi nel pacchetto; la CSP MV3 non consente script inline o remoti.
+- **Richieste di rete**: solo `fetch` locali alla pagina per incorporare font/immagini SVG (stessa origine con credenziali `same-origin`, cross-origin solo con CORS e senza credenziali). Non vengono caricati script o CSS esterni.
+- `web_accessible_resources`, `externally_connectable`, permessi opzionali e `<all_urls>` non sono presenti nel manifest di produzione.
+
+---
+
+## Architettura
+
+```
+src/
+├── manifest.json              Manifest MV3 di produzione
+├── background.ts              Service worker: captureVisibleTab e default storage
+├── shared/
+│   ├── types.ts               Tipi comuni (Settings, CandidateKind, Box, Rgba)
+│   ├── settings.ts            Normalizzazione, load/save su storage.local
+│   ├── messages.ts            Messaggi runtime tipizzati
+│   ├── geometry.ts            Ritaglio screenshot, scala output, validazione, scrollbar
+│   ├── color.ts               Parsing/composizione colori
+│   └── heuristics.ts          Soglie, token decorativi/grafici, Mermaid, iframe, filename
+├── content/
+│   ├── index.ts               Controller: observer, reconcile, hover/focus, SPA, azioni
+│   ├── dom.ts                 Traversal profondo, shadow root, rect composti, colori CSS
+│   ├── detection.ts           Rilevamento SVG/Canvas/HTML/Immagini/Iframe/Mermaid
+│   ├── svg-export.ts          Serializzazione SVG autonoma e rasterizzazione PNG
+│   ├── capture.ts             Cattura visibile, verifica viewport, ritaglio, PNG
+│   ├── canvas-export.ts       Export nativo canvas
+│   ├── exporter.ts            Orchestrazione, fallback, clipboard, download, nomi file
+│   ├── overlay.ts             Host Shadow DOM, toolbar, toast, HUD, box evidenziazione
+│   ├── styles.ts              CSS isolato dell'overlay
+│   ├── manual.ts              Selezione manuale elemento/area e classificazione pick
+│   ├── errors.ts              ExportError e messaggi leggibili
+│   └── types.ts               RawCandidate / CandidateRecord
+├── popup/
+│   ├── popup.html, popup.css, popup.ts
+├── icons/                     PNG 16/32/48/128 generati da src/assets/icon.svg
+└── assets/icon.svg
+```
+
+**Build**: `scripts/build.mjs` usa l'API di Vite per tre build separate — popup (`popup.html` + asset con hash), service worker ES module (`background.js`), content script IIFE (`content.js`) — poi copia `manifest.json` e le icone in `dist/`. Il CSS dell'overlay è una stringa iniettata in uno Shadow DOM aperto; il CSS del popup è un asset locale.
+
+**Flusso di una cattura**: click utente → `overlay.setBusy` → `exporter.executeExport` → `captureVisibleElementToPng` → scroll/verifica → `overlay.setHiddenForCapture(true)` (`display:none`) → due `requestAnimationFrame` → messaggio `CGE_CAPTURE_VISIBLE` → service worker `chrome.tabs.captureVisibleTab` → ritaglio con mapping bitmap/viewport → PNG → ripristino overlay → toast. In caso di errore l'overlay viene sempre ripristinato nel `finally`.
+
+### Milestone
+
+| Milestone | Contenuto | Commit Git |
+| --- | --- | --- |
+| **M0** | Analisi, architettura, repository, strumenti | `M0: analisi, architettura e setup del repository` |
+| **M1** | Rilevamento euristico, DOM profondo, Shadow DOM, iframe | `M1: rilevamento visualizzazioni e heuristics` |
+| **M2** | Export SVG/PNG, canvas, cattura, service worker, fallback | `M2: esportazione SVG, PNG, canvas e cattura visibile` |
+| **M3** | Overlay Shadow DOM, toolbar, popup, selezione manuale, controller | `M3: toolbar, popup impostazioni e selezione manuale` |
+| **M4** | Test unitari, E2E Playwright, fixture, verifica file/appunti | `M4: test unitari ed E2E con fixture e verifica export` |
+| **M5** | Icone, build, ZIP, README, risultati e limitazioni | `M5: packaging, README e risultati finali` |
+
+---
+
+## Test
+
+### Comandi
+
+```bash
+npm run typecheck      # TypeScript strict (noEmit)
+npm run test:unit      # Vitest (38 test)
+npm run test:e2e       # Playwright Chromium (30 pass + 1 skip live)
+npm test               # unit + E2E
+npm run test:chatgpt   # test live opzionale su ChatGPT reale
+npm run release        # build + ZIP riproducibile in release/
+```
+
+La prima esecuzione E2E richiede il browser Playwright:
+
+```bash
+npx playwright install chromium
+```
+
+`tests/global-setup.ts` ricompila `dist/`, copia l'estensione in `/tmp/opencode/cge-test-extension` e crea una **variante solo per i test** con `host_permissions: ["<all_urls>"]` e content script su `http://127.0.0.1/*`: l'automazione headless non può cliccare l'icona del browser per ottenere `activeTab`, quindi la cattura viene abilitata solo lì. Il manifest di produzione non viene modificato; i suoi permessi e il comportamento senza `activeTab` sono verificati separatamente in `production-permission.spec.ts`.
+
+Il server delle fixture (`tests/fixtures/server.mjs`) espone `http://127.0.0.1:4173` (pagine principali) e `http://127.0.0.1:4174` (iframe e immagini cross-origin senza header CORS).
+
+### Risultati effettivi (21 dicembre 2026)
+
+Ambiente: Linux, Node.js 24.21.0, TypeScript 7.1.2, Vite 8.4.5, Vitest 5.1.2, Playwright 1.66.1, Chromium 161.0.8219.4 (Chrome for Testing, headless).
+
+| Suite | Esito | Dettaglio |
+| --- | --- | --- |
+| TypeScript `tsc --noEmit` | **PASS** | 0 errori (anche con `--noUnusedLocals --noUnusedParameters`). |
+| Unit test Vitest | **38 / 38 PASS** | 5 file: geometria, colori, euristiche, impostazioni/messaggi/URL refs, manifest. |
+| E2E Playwright | **30 PASS, 1 SKIP** | 31 test totali; l'unico skip è il test live ChatGPT opzionale non attivato. |
+| Caricamento ZIP estratto | **PASS** | Estensione caricata da cartella estratta: manifest, service worker e popup verificati. |
+
+Dettaglio E2E (tutti eseguiti realmente su Chromium, nessun PASS dichiarato senza esecuzione):
+
+| File | Test | Esito |
+| --- | --- | --- |
+| `svg.spec.ts` | 8 test: rilevamento/selezione contenitori; PNG 1x/2x/4x (480×270, 960×540, 1920×1080) con pixel rossi/blu, sfondo e pixel scuri; clipboard; SVG autonomo con riferimenti interni, sfondo opzionale e rasterizzazione Sharp; tema scuro; Mermaid; font `@font-face` + immagine incorporati; tastiera. | **8 PASS** |
+| `canvas.spec.ts` | Export nativo 1x/2x/4x con pixel verificati, trasparenza alpha 0, clipboard; canvas contaminato cross-origin → fallback `captureVisibleTab` + clipboard. | **2 PASS** |
+| `capture.spec.ts` | Grafico HTML: toolbar posizionata dentro il grafico ma assente dal PNG, colori, legenda in basso, clipboard, nota trasparenza; immagine raster con esclusione avatar/logo/icona e immagine utente; iframe same-origin → SVG vettoriale interno + PNG; iframe cross-origin → nota "Solo area visibile", nessun SVG, PNG con pixel verificati. | **4 PASS** |
+| `dynamic.spec.ts` | Streaming simulato (rilevamento mentre `data-streaming="true"`, un solo candidato/toolbar); Shadow DOM creato in ritardo; SPA con `pushState`, pulizia e nuovo rilevamento; elemento fuori viewport catturato integralmente e elemento 1200×900 → errore "più grande della viewport", nessun download. | **4 PASS** |
+| `manual.spec.ts` | Elemento non riconosciuto con pick box, export PNG, clipboard, Esc; SVG 120×70 sotto soglia → SVG+PNG; area con drag, box e dimensioni, export PNG con pixel e annullamento su scroll; HUD Annulla/Esc e avvio ripetuto senza duplicati. | **4 PASS** |
+| `popup.spec.ts` | Layout 352×600 senza scrollbar, salvataggio impostazioni, reazione della toolbar (4x, SVG primario, ordine, trasparenza, autoDetect off/on), download SVG trasparente; pulsante manuale con ping scheda attiva; tema scuro. | **3 PASS** |
+| `production-permission.spec.ts` | Manifest di produzione: permessi esatti e host solo chatgpt.com; cattura non autorizzata → errore leggibile, nessun file, overlay ripristinato; SVG e canvas nativi funzionano; canvas contaminato → errore combinato. | **2 PASS** |
+| `zoom-dpr.spec.ts` | DPR 2 con scala 2 e 4; zoom reale del browser 125% e 150% tramite `chrome.tabs.setZoom`; DPR 1.5 + zoom 125% (1.875). Per ogni caso PNG 800×480 con quattro quadranti verificati vicino ai bordi e all'interno, alpha 255. | **3 PASS** |
+| `live-chatgpt.spec.ts` | Test opzionale su ChatGPT reale con sessione autorizzata. | **SKIP** |
+
+**Cosa viene verificato davvero nei file e negli appunti**
+
+- I PNG scaricati vengono letti con `sharp`, controllate dimensioni, canali alpha e campionati pixel in punti noti (barre, sfondi, quadranti, immagini incorporate, legenda).
+- Gli SVG scaricati vengono letti come testo (namespace, `width`/`height`/`viewBox`, stili calcolati, assenza di script/gestori evento, URL `#id`, assenza di URL esterni non incorporati) e **rasterizzati con Sharp** per verificare che siano file validi e conservino colori e proporzioni.
+- La clipboard viene letta dalla pagina con `navigator.clipboard.read()` (permesso `clipboard-read` concesso da Playwright) e il blob `image/png` viene analizzato con `sharp`; la scrittura avviene tramite l'estensione senza concedere `clipboard-write` alla pagina, verificando il permesso `clipboardWrite` e il gesto utente.
+- L'assenza di clipping è verificata con dimensioni esatte, pixel ai bordi/angoli, legenda in basso, titolo in alto, e confronti su zoom/DPR frazionari.
+- Il test del grafico HTML in viewport bassa verifica che la toolbar si sovrapponga al grafico prima del click e che **non compaia** nel PNG catturato.
+- I test `zoom-dpr` usano uno zoom reale del browser (`chrome.tabs.setZoom`), non una semplice emulazione CSS.
+- La scelta della viewport di mappatura in presenza di scrollbar classiche è coperta da test unitari dedicati (`chooseViewportMapping`); il Chromium headless usato negli E2E non presenta scrollbar con larghezza di layout, quindi quel caso non è riprodotto end-to-end.
+
+### Test live ChatGPT
+
+```bash
+CGE_LIVE_CHATGPT=1 CGE_LIVE_PROFILE=/tmp/cge-live-profile npm run test:chatgpt
+```
+
+- Il profilo indicato deve essere un profilo Chromium/Chrome for Testing **dedicato**, in cui l'utente ha effettuato l'accesso manualmente a ChatGPT e ha aperto una conversazione contenente un grafico (chiudere il browser prima del test; oppure `CGE_LIVE_COPY_PROFILE=1` per lavorare su una copia).
+- `CGE_LIVE_HEADLESS=1` è opzionale (sconsigliato); `CGE_LIVE_URL` permette di aprire una conversazione specifica.
+- Il test non effettua login, non risolve challenge e non aggira restrizioni: se non trova risposte dell'assistente o candidati, termina con **SKIP** e motivo esplicito. Se trova un grafico, verifica toolbar, download PNG, dimensioni con `sharp`, toast e assenza di toolbar duplicate.
+
+**Esito in questo ambiente: SKIP.** Non era disponibile una sessione autorizzata né un profilo dedicato. Un tentativo senza autenticazione su `https://chatgpt.com/` in headless ha mostrato la pagina di verifica anti-bot ("Ci siamo quasi…"): il content script si è comunque inizializzato (`#cge-root` con Shadow DOM, nessun errore JavaScript) ma non c'erano messaggi dell'assistente né grafici. Non viene quindi dichiarato alcun PASS per la pagina reale di ChatGPT.
+
+---
+
+## Pacchetto finale
+
+- **Cartella pronta**: [`dist/`](dist/) — 11 file, 136,8 KiB.
+- **ZIP**: [`release/chatgpt-graph-exporter-1.0.0.zip`](release/chatgpt-graph-exporter-1.0.0.zip) — 68,3 KiB, 11 file, manifest alla radice.
+- **SHA-256** (ZIP riproducibile, `mtime` fisso): `7cc0d2324f77e59e1c2635318380eea7e77d32e92e328c742a7c00f3a1287403` (anche in `release/chatgpt-graph-exporter-1.0.0.zip.sha256`).
+
+Contenuto: `manifest.json`, `background.js`, `content.js`, `popup.html`, `assets/popup-*.js`, `assets/style-*.css`, `assets/icon48-*.png`, `icons/icon16.png`, `icons/icon32.png`, `icons/icon48.png`, `icons/icon128.png`.
+
+Lo ZIP è stato estratto e caricato come estensione non pacchettizzata in Chromium: service worker, manifest e popup risultano validi. Per l'installazione seguire la sezione [Installazione](#installazione).
+
+## Licenza
+
+MIT — vedi [`LICENSE`](LICENSE).

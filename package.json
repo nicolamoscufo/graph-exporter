@@ -14,12 +14,13 @@
     "test:chatgpt": "playwright test tests/e2e/live-chatgpt.spec.ts",
     "package": "node scripts/package.mjs",
     "release": "npm run build && npm run package",
-    "icons": "node scripts/generate-icons.mjs"
+    "icons": "node scripts/generate-icons.mjs",
+    "fixtures:assets": "node scripts/generate-fixtures.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
-    "@types/chrome": "latest",
-    "@types/node": "latest",
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
     "fflate": "^0.8.4",
     "sharp": "^0.35.6",
     "typescript": "^7.1.2",
