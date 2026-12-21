@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ChatGPT Graph Exporter</title>
+    <link rel="stylesheet" href="./popup.css" />
+  </head>
+  <body>
+    <main class="popup" id="app">
+      <header class="header">
+        <img class="brand-icon" src="../icons/icon48.png" width="36" height="36" alt="" />
+        <div class="brand-copy">
+          <h1>ChatGPT Graph Exporter</h1>
+          <p>Esporta grafici da ChatGPT, in locale.</p>
+        </div>
+      </header>
+
+      <section class="card" aria-labelledby="export-title">
+        <h2 class="section-title" id="export-title">Esportazione</h2>
+
+        <div class="field">
+          <div class="field-head">
+            <span class="field-label" id="scale-label">Qualità PNG</span>
+            <span class="field-value" id="scale-value">2x</span>
+          </div>
+          <div class="segmented segmented--three" role="radiogroup" aria-labelledby="scale-label">
+            <label>
+              <input type="radio" name="scale" value="1" />
+              <span>1x</span>
+            </label>
+            <label>
+              <input type="radio" name="scale" value="2" />
+              <span>2x</span>
+            </label>
+            <label>
+              <input type="radio" name="scale" value="4" />
+              <span>4x</span>
+            </label>
+          </div>
+          <p class="hint">Il PNG viene ridisegnato a pixel CSS × fattore.</p>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <span class="field-label" id="format-label">Formato predefinito</span>
+          </div>
+          <div class="segmented segmented--two" role="radiogroup" aria-labelledby="format-label">
+            <label>
+              <input type="radio" name="defaultFormat" value="png" />
+              <span>PNG</span>
+            </label>
+            <label>
+              <input type="radio" name="defaultFormat" value="svg" />
+              <span>SVG</span>
+            </label>
+          </div>
+          <p class="hint">Mette in risalto il download predefinito. SVG solo per grafici vettoriali.</p>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-copy">
+            <label class="field-label" for="transparentBackground">Sfondo trasparente</label>
+            <p class="hint">Quando supportato (SVG, canvas nativi). Le catture schermo mantengono lo sfondo visibile.</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="transparentBackground" role="switch" />
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="detect-title">
+        <h2 class="section-title" id="detect-title">Rilevamento</h2>
+
+        <div class="setting-row">
+          <div class="setting-copy">
+            <label class="field-label" for="autoDetect">Rilevamento automatico</label>
+            <p class="hint">Toolbar discreta al passaggio del mouse su grafici e immagini.</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="autoDetect" role="switch" />
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+
+        <div class="manual-block">
+          <button type="button" id="manualButton" class="btn-primary" disabled>
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 1.8v3.4M8 10.8v3.4M1.8 8h3.4M10.8 8h3.4" />
+              <circle cx="8" cy="8" r="2.7" />
+            </svg>
+            Seleziona elemento o area
+          </button>
+          <p class="status" id="status" role="status">Controllo della scheda attiva…</p>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <span class="local-note">
+          <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="7" width="10" height="7" rx="1.8" />
+            <path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" />
+          </svg>
+          Elaborazione locale, nessun dato inviato.
+        </span>
+        <span class="footer-right">
+          <span class="saved-note" id="savedNote" aria-live="polite"></span>
+          <span id="version">v1.0.0</span>
+        </span>
+      </footer>
+    </main>
+    <script type="module" src="./popup.ts"></script>
+  </body>
+</html>
