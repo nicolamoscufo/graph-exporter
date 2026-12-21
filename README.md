@@ -20,6 +20,7 @@ Tutto viene elaborato **localmente nel browser**: nessuna telemetria, nessun ser
   - **Scarica PNG** a **1x / 2x / 4x**;
   - **Scarica SVG** solo quando la visualizzazione è realmente vettoriale (SVG, anche dentro iframe same-origin o Shadow DOM aperto).
 - **Wrapper completo, non solo l'elemento più interno**: quando un contenitore grafico HTML (`.chart-wrapper`, `.chart-container`, `.recharts-wrapper`, `.js-plotly-plot`, `[data-visualization]`, …) racchiude un'unica visualizzazione, **Copia PNG / Scarica PNG** catturano tutto il contenitore (titolo, etichette, legenda, bordi, sfondo, pulsanti, footer). Se il wrapper contiene più grafici, restano candidati separati. **Scarica SVG** esporta l'eventuale SVG vettoriale interno, con tooltip esplicito.
+- **Rilevamento automatico robusto**: la toolbar compare anche se il puntatore è già dentro il wrapper quando la scansione termina o si sposta tra i suoi figli (`pointermove` oltre a `pointerenter`); se i messaggi dell'assistente non contengono visualizzazioni, viene cercata anche un'anteprima Canvas/artifact fuori dai messaggi (ignorando le immagini caricate dall'utente).
 - **Preservazione dell'aspetto**: stili calcolati incorporati nell'SVG, colori, font, dimensioni, proporzioni, gradienti, clip-path, marker, tema chiaro/scuro e sfondo effettivo.
 - **Risorse SVG autonome**: font `@font-face` e immagini interne vengono incorporati come data URL quando accessibili; script, gestori di eventi e riferimenti pericolosi vengono rimossi.
 - **Cattura visibile ad alta precisione** per HTML, iframe, immagini e canvas non leggibili: `chrome.tabs.captureVisibleTab` dal service worker + ritaglio mappato su bitmap/viewport, con gestione di `devicePixelRatio`, zoom reale del browser (testato 125%, 150%), DPR frazionari (1.5, 1.875, 2) e scrollbar.
@@ -39,7 +40,7 @@ Tutto viene elaborato **localmente nel browser**: nessuna telemetria, nessun ser
 Il pacchetto pronto è:
 
 ```
-release/chatgpt-graph-exporter-1.2.0.zip
+release/chatgpt-graph-exporter-1.3.0.zip
 ```
 
 1. Estrai lo ZIP in una cartella permanente (Chrome non installa direttamente uno ZIP non firmato: va estratto).
@@ -133,12 +134,16 @@ Il content script analizza solo i messaggi dell'assistente (`[data-message-autho
 | **Canvas** | `<canvas>` visibile ≥ 160×80 (stesse soglie SVG) con backing store non nullo. | Esclusi canvas piccoli/decorativi o in controlli. Export nativo dal buffer, fallback a cattura. |
 | **Grafico HTML/CSS e wrapper** | Contenitore con indizi in `class`, `id`, `data-testid`, `data-chart`, `data-chart-type`, `data-visualization`, `aria-roledescription`, `aria-label` o `role` (token come `chart`, `recharts`, `plotly`, `highcharts`, `vega`, `observablehq`, `echarts`, `apexcharts`, `diagram`, `mermaid`, `heatmap`, `treemap`, `sankey`, `grafico`, `diagramma`, `visualizzazione`, …), almeno un figlio e dimensione ≥ 160×80. | Se il contenitore ha un indizio **strutturale** (`class`, `id`, `data-*`, `aria-roledescription`) e racchiude **una sola** visualizzazione core, viene selezionato il wrapper esterno: PNG e appunti includono tutto il contenuto HTML (titolo, etichette, legenda, sfondo, bordi, pulsanti). Se contiene più visualizzazioni core (dashboard) non assorbe nulla: ogni grafico resta separato. I contenitori Mermaid preferiscono l'SVG vettoriale interno. Un contenitore vuoto o un semplice testo con classe `chart` non viene rilevato. |
 | **Immagini** | `<img>` visibile ≥ 120×80 e area ≥ 9.600 px², oppure ≥ 240×60 e area ≥ 14.400 px². | Esclusi avatar, loghi, icone, immagini `role="presentation|none"`, immagini dentro controlli o fuori dai messaggi dell'assistente (quando i contenitori assistant esistono). |
-| **Iframe** | Accessibile same-origin: scansione ricorsiva del documento interno (max 2 livelli) e del suo Shadow DOM; il candidato è la visualizzazione interna. Cross-origin (o same-origin senza candidati interni): solo se titolo, `aria-label`, `name`, classe/id, `src` o `data-chart`/`data-cge-chart` suggeriscono un grafico; dimensione ≥ 200×120. | Iframe cross-origin: cattura dell'area visibile, nessun SVG, nota **Solo area visibile** nella toolbar. |
+| **Iframe** | Accessibile same-origin: scansione ricorsiva del documento interno (max 2 livelli) e del suo Shadow DOM; il candidato è la visualizzazione interna. Cross-origin (o same-origin senza candidati interni): solo se titolo, `aria-label`, `name`, classe/id, `src` o `data-chart`/`data-cge-chart` suggeriscono un grafico o un'anteprima/artifact (`chart`, `grafico`, `diagramma`, `visualization`, `artifact`, `preview`, `anteprima`, `widget`, …); dimensione ≥ 200×120. | Iframe cross-origin: cattura dell'area visibile, nessun SVG, nota **Solo area visibile** nella toolbar. |
 | **Shadow DOM** | Traversal ricorsivo degli open shadow root (`element.shadowRoot`) con observer dedicati; heartbeat ogni ~900 ms per cogliere `attachShadow` tardivi. | Gli shadow root chiusi non sono accessibili per definizione. |
 
 **Wrapper composito**: quando un wrapper HTML assorbe un singolo SVG interno, il candidato risultante ha `element = wrapper`, `vector = true` e `vectorElement = SVG interno`. `Copia PNG` e `Scarica PNG` catturano il wrapper completo; `Scarica SVG` serializza l'SVG interno (il tooltip del pulsante indica «Scarica SVG del grafico interno (senza contenitore HTML)»). La selezione manuale non sostituisce mai l'elemento cliccato con un figlio: cliccando lo sfondo o il padding di un wrapper viene catturato il wrapper intero; cliccando direttamente l'SVG si ottiene l'export vettoriale.
 
 **Dinamica**: `MutationObserver` con debounce 160 ms e max-wait 700 ms (streaming continuo), riconciliazione `Element → record`, heartbeat per URL e shadow root tardivi, eventi `popstate`/`hashchange`. Un solo host overlay e una sola toolbar vengono creati e riutilizzati; listener, `tabindex` e attributi aggiunti vengono rimossi quando il candidato sparisce.
+
+**Ambito di scansione e fallback**: se esistono messaggi dell'assistente, la scansione parte da quelli. Se non contengono nulla di esportabile, un secondo passaggio analizza il resto del documento per rilevare anteprime Canvas/artifact o pannelli collegati alla risposta; in questo fallback le immagini raster sparse vengono ignorate per non intercettare allegati dell'utente o elementi di interfaccia. Su `chatgpt.com`, senza messaggi dell'assistente e senza composer (landing page), non viene eseguita alcuna scansione automatica.
+
+**Hover**: ogni candidato ascolta sia `pointerenter` sia `pointermove`; la toolbar viene mostrata una sola volta e non viene ricreata a ogni movimento. In questo modo funziona anche con wrapper grandi, contenuti inseriti in streaming sotto il puntatore o dopo una nuova scansione.
 
 ---
 
@@ -271,6 +276,7 @@ src/
 | **M5** | Icone, build, ZIP, README, risultati e limitazioni | `M5: packaging, README e risultati finali` |
 | **M6** | Cattura a riquadri per elementi oltre la viewport, iframe alti e overlay fissi (v1.1.0) | `M6: cattura a riquadri oltre la viewport (v1.1.0)` |
 | **M7** | Preferenza wrapper completo, selezione manuale fedele, overlay dinamici (v1.2.0) | `M7: wrapper completo e overlay dinamici (v1.2.0)` |
+| **M8** | Hover con `pointermove`, fallback fuori dai messaggi assistant, indizi iframe artifact/preview (v1.3.0) | `M8: rilevamento automatico più robusto (v1.3.0)` |
 
 ---
 
@@ -281,7 +287,7 @@ src/
 ```bash
 npm run typecheck      # TypeScript strict (noEmit)
 npm run test:unit      # Vitest (38 test)
-npm run test:e2e       # Playwright Chromium (36 pass + 1 skip live)
+npm run test:e2e       # Playwright Chromium (38 pass + 1 skip live)
 npm test               # unit + E2E
 npm run test:chatgpt   # test live opzionale su ChatGPT reale
 npm run release        # build + ZIP riproducibile in release/
@@ -305,13 +311,14 @@ Ambiente: Linux, Node.js 24.21.0, TypeScript 7.1.2, Vite 8.4.5, Vitest 5.1.2, Pl
 | --- | --- | --- |
 | TypeScript `tsc --noEmit` | **PASS** | 0 errori (anche con `--noUnusedLocals --noUnusedParameters`). |
 | Unit test Vitest | **38 / 38 PASS** | 5 file: geometria, colori, euristiche, impostazioni/messaggi/URL refs, manifest. |
-| E2E Playwright | **36 PASS, 1 SKIP** | 37 test totali; l'unico skip è il test live ChatGPT opzionale non attivato. |
+| E2E Playwright | **38 PASS, 1 SKIP** | 39 test totali; l'unico skip è il test live ChatGPT opzionale non attivato. |
 | Caricamento ZIP estratto | **PASS** | Estensione caricata da cartella estratta: manifest, service worker e popup verificati. |
 
 Dettaglio E2E (tutti eseguiti realmente su Chromium, nessun PASS dichiarato senza esecuzione):
 
 | File | Test | Esito |
 | --- | --- | --- |
+| `auto-detection.spec.ts` | Fallback fuori dai messaggi assistant: anteprima Canvas rilevata, immagine caricata dall'utente ignorata; `pointermove` senza `pointerenter` con puntatore già dentro il wrapper dinamico, senza toolbar duplicate. | **2 PASS** |
 | `svg.spec.ts` | 8 test: rilevamento/selezione contenitori; PNG 1x/2x/4x (480×270, 960×540, 1920×1080) con pixel rossi/blu, sfondo e pixel scuri; clipboard; SVG autonomo con riferimenti interni, sfondo opzionale e rasterizzazione Sharp; tema scuro; Mermaid; font `@font-face` + immagine incorporati; tastiera. | **8 PASS** |
 | `canvas.spec.ts` | Export nativo 1x/2x/4x con pixel verificati, trasparenza alpha 0, clipboard; canvas contaminato cross-origin → fallback `captureVisibleTab` + clipboard. | **2 PASS** |
 | `capture.spec.ts` | Grafico HTML: toolbar posizionata dentro il grafico ma assente dal PNG, colori, legenda in basso, clipboard, nota trasparenza; immagine raster con esclusione avatar/logo/icona e immagine utente; iframe same-origin → SVG vettoriale interno + PNG; iframe cross-origin → nota "Solo area visibile", nessun SVG, PNG con pixel verificati. | **4 PASS** |
@@ -350,9 +357,9 @@ CGE_LIVE_CHATGPT=1 CGE_LIVE_PROFILE=/tmp/cge-live-profile npm run test:chatgpt
 
 ## Pacchetto finale
 
-- **Cartella pronta**: [`dist/`](dist/) — 11 file, 145,3 KiB (versione 1.2.0).
-- **ZIP**: [`release/chatgpt-graph-exporter-1.2.0.zip`](release/chatgpt-graph-exporter-1.2.0.zip) — 71,1 KiB, 11 file, manifest alla radice.
-- **SHA-256** (ZIP riproducibile, `mtime` fisso): `3ef08befc4c9eb8182ea9785b3829c3fb0b16c519f1ec2810ceab4cb7cd0ed78` (anche in `release/chatgpt-graph-exporter-1.2.0.zip.sha256`).
+- **Cartella pronta**: [`dist/`](dist/) — 11 file, 145,7 KiB (versione 1.3.0).
+- **ZIP**: [`release/chatgpt-graph-exporter-1.3.0.zip`](release/chatgpt-graph-exporter-1.3.0.zip) — 71,2 KiB, 11 file, manifest alla radice.
+- **SHA-256** (ZIP riproducibile, `mtime` fisso): `ffb2f696ba138b628ef28de268ab081ae3def5b25a5d7b70f91d859652287fd0` (anche in `release/chatgpt-graph-exporter-1.3.0.zip.sha256`).
 
 Contenuto: `manifest.json`, `background.js`, `content.js`, `popup.html`, `assets/popup-*.js`, `assets/style-*.css`, `assets/icon48-*.png`, `icons/icon16.png`, `icons/icon32.png`, `icons/icon48.png`, `icons/icon128.png`.
 

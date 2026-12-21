@@ -70,6 +70,8 @@ interface DetectionContext {
   raw: RawCandidate[];
   seen: Set<Element>;
   includeImages: boolean;
+  /** Nel fallback fuori dai messaggi assistant si ignorano le immagini sparse. */
+  skipImages: boolean;
 }
 
 export function detectCandidates(doc: Document = document, options: DetectOptions = {}): RawCandidate[] {
@@ -77,9 +79,28 @@ export function detectCandidates(doc: Document = document, options: DetectOption
     raw: [],
     seen: new Set<Element>(),
     includeImages: options.includeImages ?? true,
+    skipImages: false,
   };
-  const topRoots = doc === document ? determineScanRoots(doc) : doc.documentElement ? [doc.documentElement] : [];
+  const isTopDocument = doc === document;
+  const assistantRoots = isTopDocument ? getAssistantRoots(doc) : [];
+  const scanningOnlyAssistants = assistantRoots.length > 0;
+  const topRoots = isTopDocument
+    ? scanningOnlyAssistants
+      ? assistantRoots
+      : determineScanRoots(doc)
+    : doc.documentElement
+      ? [doc.documentElement]
+      : [];
   collectFromDocument(context, doc, topRoots, 0);
+
+  // Se i messaggi dell'assistente non contengono nulla di esportabile, cerca
+  // anche fuori da essi: anteprime Canvas/artifact, pannelli laterali o portal
+  // collegati alla risposta. Le immagini raster sparse vengono ignorate in
+  // questo fallback per non rilevare allegati dell'utente o elementi di UI.
+  if (scanningOnlyAssistants && context.raw.length === 0 && doc.documentElement) {
+    context.skipImages = true;
+    collectFromDocument(context, doc, [doc.documentElement], 0);
+  }
 
   return selectVisualCandidates(context.raw);
 }
@@ -199,10 +220,14 @@ function selectVisualCandidates(raw: RawCandidate[]): RawCandidate[] {
  * esiste un composer: nella landing page pubblica non si mostrano toolbar.
  * Su altri host (fixture, test) si analizza il documento.
  */
-export function determineScanRoots(doc: Document): Element[] {
-  const assistants = deepQueryAll(doc, '[data-message-author-role="assistant"]').filter(
+function getAssistantRoots(doc: Document): Element[] {
+  return deepQueryAll(doc, '[data-message-author-role="assistant"]').filter(
     (element) => !isOverlayElement(element),
   );
+}
+
+export function determineScanRoots(doc: Document): Element[] {
+  const assistants = getAssistantRoots(doc);
   if (assistants.length > 0) return assistants;
   if (isChatGptHost(doc.location?.hostname ?? '') && !hasComposer(doc)) return [];
   return doc.documentElement ? [doc.documentElement] : [];
@@ -305,7 +330,7 @@ function classifyElement(
   }
 
   if (tag === 'img') {
-    if (!context.includeImages) return null;
+    if (!context.includeImages || context.skipImages) return null;
     if (!isGenerallyEligible(element)) return null;
     if (closestComposed(element, CODE_CONTEXT, scanRoot)) return null;
     if (closestComposed(element, CONTROL_CONTEXT, scanRoot)) return null;

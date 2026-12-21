@@ -163,7 +163,7 @@ async function init(): Promise<void> {
   try {
     versionElement.textContent = `v${chrome.runtime.getManifest().version}`;
   } catch {
-    versionElement.textContent = 'v1.2.0';
+    versionElement.textContent = 'v1.3.0';
   }
   settings = await loadSettings();
   render();

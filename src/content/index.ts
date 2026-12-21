@@ -413,6 +413,19 @@ export class GraphExporterController {
       },
       options,
     );
+    // pointermove (oltre a pointerenter) garantisce che la toolbar compaia
+    // anche se il puntatore è già dentro il candidato quando viene creata la
+    // registrazione (streaming, nuova scansione, wrapper grandi) o si sposta
+    // da un figlio all'altro dello stesso wrapper.
+    element.addEventListener(
+      'pointermove',
+      (event) => {
+        const pointer = event as PointerEvent;
+        if (pointer.pointerType === 'touch') return;
+        this.handleCandidateEnter(record);
+      },
+      options,
+    );
     element.addEventListener('pointerleave', () => this.handleCandidateLeave(record), options);
     element.addEventListener(
       'focusin',
@@ -442,6 +455,7 @@ export class GraphExporterController {
     if (!this.isRecordUsable(record)) return;
     this.cancelHideTimer();
     this.hoveredRecord = record;
+    if (this.overlay.isToolbarVisible() && this.overlay.getActiveRecord() === record) return;
     this.showRecord(record, 'hover');
   }
 

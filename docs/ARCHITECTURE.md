@@ -72,6 +72,19 @@ una griglia di `document.elementsFromPoint` sul riquadro rileva overlay dinamici
 (es. `position:absolute`) e li nasconde temporaneamente con `opacity:0` e
 `pointer-events:none`, ripristinandoli nel `finally`.
 
+## Rilevamento automatico: ambito e hover
+
+- La scansione parte dai messaggi `[data-message-author-role="assistant"]`. Se
+  non producono candidati, un fallback analizza il resto del documento (anteprime
+  Canvas/artifact, pannelli, portal) ignorando le immagini raster sparse e
+  mantenendo le esclusioni per controlli/navigazione.
+- I candidati ascoltano `pointerenter` e `pointermove`: la toolbar compare
+  anche se il puntatore era già dentro il wrapper quando la registrazione è
+  stata creata o si sposta tra figli dello stesso wrapper. `handleCandidateEnter`
+  non ricostruisce la toolbar se è già attiva per lo stesso record.
+- Gli iframe cross-origin sono candidati anche con titoli/classe `artifact`,
+  `preview`, `anteprima`, `widget`, oltre ai token di grafico.
+
 ## Flusso di esportazione
 
 1. L'utente sceglie un'azione nella toolbar (o nella selezione manuale).
@@ -99,3 +112,6 @@ una griglia di `document.elementsFromPoint` sul riquadro rileva overlay dinamici
 - **M7** – Preferenza per il wrapper HTML completo sui candidati interni,
   selezione manuale fedele all'elemento cliccato, occultamento dinamico degli
   overlay con `elementsFromPoint`; release 1.2.0.
+- **M8** – Rilevamento automatico più robusto: hover tramite `pointermove`,
+  fallback di scansione fuori dai messaggi assistant per anteprime/artifact,
+  indizi iframe `artifact`/`preview`/`anteprima`/`widget`; release 1.3.0.

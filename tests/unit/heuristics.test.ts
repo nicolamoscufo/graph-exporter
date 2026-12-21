@@ -93,6 +93,8 @@ describe('euristiche su nomi e attributi', () => {
     expect(isChartLikeIframe({ src: 'https://example.org/embed/chart/42' })).toBe(true);
     expect(isChartLikeIframe({ dataChart: 'true' })).toBe(true);
     expect(isChartLikeIframe({ className: 'chart-frame' })).toBe(true);
+    expect(isChartLikeIframe({ title: 'Artifact preview' })).toBe(true);
+    expect(isChartLikeIframe({ title: 'Anteprima interattiva' })).toBe(true);
     expect(isChartLikeIframe({ title: 'Sales dashboard', src: 'https://datawrapper.dwcdn.net/abc' })).toBe(true);
     expect(isChartLikeIframe({ title: 'Video player', src: 'https://video.example/embed/1' })).toBe(false);
     expect(isChartLikeIframe({ title: 'Advertisement', className: 'ad-slot' })).toBe(false);

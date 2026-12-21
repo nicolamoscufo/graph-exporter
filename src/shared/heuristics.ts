@@ -140,6 +140,12 @@ const CHART_TOKENS = new Set([
 
 const IFRAME_CHART_TOKENS = new Set([
   ...CHART_TOKENS,
+  // Anteprime/artifact interattivi (es. pannelli HTML di ChatGPT).
+  'artifact',
+  'artifacts',
+  'preview',
+  'anteprima',
+  'widget',
   'tableau',
   'powerbi',
   'datawrapper',

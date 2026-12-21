@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture anteprima fuori dai messaggi assistant</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+  </head>
+  <body class="theme-light">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Anteprima Canvas fuori dal messaggio</h1>
+        <span class="page-note">Fallback di rilevamento fuori dai contenitori assistant</span>
+      </header>
+      <div class="chat">
+        <div class="message message--plain" data-message-author-role="assistant" id="text-assistant">
+          <p>Ecco la risposta testuale, senza grafici all’interno del messaggio dell’assistente.</p>
+        </div>
+        <div class="message message--plain" data-message-author-role="user">
+          <img
+            class="user-upload"
+            src="/assets/chart-image.png"
+            width="480"
+            height="270"
+            alt="Upload utente"
+            style="display: block; width: 480px; height: 270px; border-radius: 10px"
+          />
+        </div>
+      </div>
+      <div class="preview-host" style="margin-top: 22px">
+        <div
+          class="chart-wrapper"
+          id="outside-preview"
+          aria-label="Anteprima grafico esterno"
+          style="width: 520px; padding: 18px; border: 1px solid #334155; border-radius: 18px; background: #0b1220; color: #f8fafc"
+        >
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font: 700 16px Georgia, serif">
+            <span>Anteprima Canvas</span>
+            <span style="font: 600 12px Arial, sans-serif; color: #93c5fd">pannello esterno</span>
+          </div>
+          <svg id="outside-svg" viewBox="0 0 480 220" width="480" height="220" style="display: block" role="img" aria-label="Grafico anteprima">
+            <rect x="26" y="120" width="82" height="76" rx="10" fill="#ef4444" />
+            <rect x="144" y="72" width="82" height="124" rx="10" fill="#3b82f6" />
+            <rect x="262" y="34" width="82" height="162" rx="10" fill="#22c55e" />
+            <text x="26" y="32" font-family="Georgia, serif" font-size="20" font-weight="700" fill="#f8fafc">Preview 2026</text>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
