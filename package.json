@@ -1,0 +1,29 @@
+{
+  "name": "chatgpt-graph-exporter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Estensione Chrome Manifest V3 per esportare grafici, diagrammi e visualizzazioni dalle risposte di ChatGPT.",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/build.mjs --watch",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test",
+    "test:chatgpt": "playwright test tests/e2e/live-chatgpt.spec.ts",
+    "package": "node scripts/package.mjs",
+    "release": "npm run build && npm run package",
+    "icons": "node scripts/generate-icons.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/chrome": "latest",
+    "@types/node": "latest",
+    "fflate": "^0.8.4",
+    "sharp": "^0.35.6",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

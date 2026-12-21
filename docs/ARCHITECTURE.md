@@ -1,0 +1,70 @@
+# Architettura e analisi (M0)
+
+## Obiettivo
+
+**ChatGPT Graph Exporter** è un'estensione Chrome Manifest V3 che riconosce le
+visualizzazioni presenti nelle risposte di ChatGPT (`https://chatgpt.com/*`) e
+le esporta come PNG (1x/2x/4x), SVG (solo se realmente vettoriali) o PNG negli
+appunti. Ogni elaborazione avviene nel browser: nessuna richiesta di rete verso
+servizi dell'estensione, nessuna telemetria, nessun codice remoto.
+
+## Vincoli e rischi analizzati
+
+| Area | Analisi | Mitigazione |
+| --- | --- | --- |
+| DOM di ChatGPT | Le risposte dell'assistente sono in `[data-message-author-role="assistant"]`, ma la struttura è soggetta a cambiamenti e il testo arriva in streaming. Le immagini possono essere su CDN cross-origin. | Si privilegiano i contenitori assistant quando presenti; in loro assenza si analizza il documento (solo in contesto chat). `MutationObserver` con debounce + max-wait e un heartbeat periodico gestiscono streaming, SPA e shadow root tardivi. |
+| SPA | `pushState` non genera eventi di navigazione nel mondo isolato del content script. | MutationObserver + controllo periodico dell'URL + `popstate`/`hashchange`. |
+| Shadow DOM | Gli stili della pagina non attraversano lo Shadow DOM; le mutazioni interne non risalgono al document. | Traversal ricorsivo degli open shadow root, observer dedicati e riconciliazione periodica. |
+| Toolbar duplicate | Più scansioni durante lo streaming possono sovrapporsi. | Un solo host overlay con Shadow DOM, una sola toolbar e una mappa `Element -> record` con riconciliazione; listener e attributi vengono ripristinati alla rimozione. |
+| Export SVG | Un SVG estratto perde gli stili del documento, riferimenti `url(#...)` possono diventare assoluti, font e immagini possono essere esterni. | Clonazione, stili calcolati inline, normalizzazione dei riferimenti interni, font e immagini incorporati quando accessibili, sanitizzazione di script/gestori eventi, sfondo effettivo opzionale. |
+| Rasterizzazione SVG | Gli SVG caricati come immagine non scaricano risorse esterne e la CSP della pagina può influire su blob URL. | Risorse incorporate, blob URL, rendering su canvas; in caso di errore si ricade sulla cattura visibile. |
+| Canvas | Il buffer può essere contaminato (tainted) da immagini cross-origin; il backing store può avere risoluzione diversa dal layout. | Export nativo dal buffer scalato con ridisegno ad alta qualità; in caso di errore/taint fallback a `captureVisibleTab`. Nessun SVG nativo per canvas. |
+| HTML / iframe / immagini | Layout, ombre, bordi, filtri e contenuti compositi non sono serializzabili in modo affidabile. | `captureVisibleTab` dal service worker + ritaglio in coordinate bitmap mappate da `innerWidth/innerHeight` a dimensione reale dello screenshot (copre DPR e zoom). |
+| Fuori viewport | `captureVisibleTab` cattura solo la viewport. | Scorrimento automatico (`scrollIntoView` istantaneo) e verifica di visibilità completa; se l'elemento è più grande della viewport si restituisce un errore leggibile, senza produrre file tagliati. |
+| Iframe | Gli iframe same-origin sono accessibili; quelli cross-origin sono opachi. | Scansione ricorsiva dei documenti same-origin con coordinate composte; per iframe cross-origin con titolo/attributi da grafico si offre solo cattura dell'area visibile con limitazione segnalata. |
+| Permessi | `captureVisibleTab` richiede `<all_urls>` oppure `activeTab`. | Manifest di produzione minimale: `storage`, `activeTab`, `clipboardWrite`, host `https://chatgpt.com/*`. L'apertura del popup (gesto utente) concede `activeTab`; se la cattura non è autorizzata viene mostrato un messaggio con l'azione da compiere. I test E2E usano una variante del manifest con soli host locali e cattura abilitata, perché l'automazione headless non può cliccare l'icona del browser. |
+
+## Moduli
+
+- `src/background.ts`: service worker; risponde a `CGE_CAPTURE_VISIBLE` usando
+  `chrome.tabs.captureVisibleTab` e inizializza le impostazioni locali.
+- `src/shared/*`: tipi, impostazioni, messaggi, geometria di ritaglio, colori,
+  euristiche pure (testabili senza DOM).
+- `src/content/detection.ts`: rilevamento di SVG, Canvas, Mermaid, contenitori
+  HTML, immagini e iframe; filtri su dimensioni/contesto decorativo; supporto
+  shadow DOM aperto e iframe same-origin.
+- `src/content/svg-export.ts`: serializzazione SVG autosufficiente e
+  rasterizzazione PNG.
+- `src/content/capture.ts`: cattura visibile, scroll/verifica viewport,
+  ritaglio preciso, conversione in PNG.
+- `src/content/canvas-export.ts`: export nativo del canvas.
+- `src/content/exporter.ts`: orchestrazione azioni, fallback e nomi file.
+- `src/content/overlay.ts` + `styles.ts`: Shadow DOM, toolbar, toast,
+  evidenziazioni e HUD selezione manuale.
+- `src/content/manual.ts`: selezione manuale di elemento o area.
+- `src/content/controller.ts`: observer, riconciliazione, eventi hover/focus,
+  navigazione SPA, impostazioni.
+- `src/popup/*`: popup impostazioni e avvio selezione manuale.
+
+## Flusso di esportazione
+
+1. L'utente sceglie un'azione nella toolbar (o nella selezione manuale).
+2. `exporter.ts` determina la strategia in base al tipo:
+   - SVG → serializzazione vettoriale → rasterizzazione PNG oppure download SVG;
+   - Canvas → export nativo dal buffer (con fallback a cattura);
+   - HTML/iframe/immagine/area → cattura visibile con ritaglio;
+   - SVG la cui rasterizzazione fallisce → fallback a cattura.
+3. Prima della cattura l'overlay viene nascosto per due frame; l'elemento viene
+   portato completamente in viewport; lo screenshot viene ritagliato usando il
+   rapporto tra bitmap e viewport CSS e ridisegnato alla dimensione richiesta.
+4. Il PNG viene copiato con `navigator.clipboard.write` o scaricato con un
+   anchor `download`; l'SVG viene scaricato come file testuale.
+
+## Milestone
+
+- **M0** – Analisi, architettura, repository e strumenti.
+- **M1** – Rilevamento euristico e gestione dinamica.
+- **M2** – Export SVG/PNG, canvas, cattura, appunti, download.
+- **M3** – Toolbar Shadow DOM, popup impostazioni, selezione manuale.
+- **M4** – Test unitari ed E2E Playwright su Chromium; verifica file e appunti.
+- **M5** – Icone, build di produzione, `dist/`, ZIP, README e risultati test.
