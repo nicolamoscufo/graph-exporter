@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture SVG tema scuro</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+  </head>
+  <body class="theme-dark">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Grafico SVG · tema scuro</h1>
+        <span class="page-note">Sfondo pagina #0b1220 · card #111827</span>
+      </header>
+      <div class="chat" id="chat">
+        <div class="message message--plain" data-message-author-role="assistant" id="assistant-dark">
+          <div class="figure-card">
+            <svg
+              id="sales-chart-dark"
+              class="sales-chart"
+              role="img"
+              aria-label="Andamento vendite notte"
+              viewBox="0 0 640 360"
+              width="640"
+              height="360"
+            >
+              <defs>
+                <linearGradient id="barGradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#4ade80" />
+                  <stop offset="1" stop-color="#38bdf8" />
+                </linearGradient>
+                <clipPath id="plotClip">
+                  <rect x="90" y="62" width="520" height="226" rx="8" />
+                </clipPath>
+                <marker id="trend-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#fbbf24" />
+                </marker>
+              </defs>
+              <g class="grid">
+                <line class="grid-line" x1="78" y1="104" x2="606" y2="104" />
+                <line class="grid-line" x1="78" y1="194" x2="606" y2="194" />
+                <line class="grid-line" x1="78" y1="284" x2="606" y2="284" />
+              </g>
+              <g clip-path="url(#plotClip)">
+                <rect class="bar bar-1" x="110" y="160" width="64" height="124" rx="7" />
+                <rect class="bar bar-2" x="214" y="120" width="64" height="164" rx="7" />
+                <rect class="bar bar-3" x="318" y="84" width="64" height="200" rx="7" />
+              </g>
+              <path class="trend-line" d="M 104 196 L 166 168 L 232 150 L 296 118 L 362 138 L 438 96 L 528 68" />
+              <text class="chart-title" x="40" y="42">Vendite 2026</text>
+              <g class="axis-labels">
+                <text x="142" y="316" text-anchor="middle">Q1</text>
+                <text x="246" y="316" text-anchor="middle">Q2</text>
+                <text x="350" y="316" text-anchor="middle">Q3</text>
+                <text x="576" y="52" text-anchor="end">+38%</text>
+              </g>
+            </svg>
+            <p class="figure-caption">Tema scuro: sfondo card #111827 e testi chiari.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

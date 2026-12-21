@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture selezione manuale</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+  </head>
+  <body class="theme-light">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Selezione manuale</h1>
+        <span class="page-note">Visualizzazioni sotto soglia o senza indizi riconoscibili</span>
+      </header>
+      <div class="chat">
+        <div class="message message--plain" data-message-author-role="assistant">
+          <div class="manual-stage" id="manual-stage">
+            <h2 class="stage-title">Visualizzazioni non riconosciute automaticamente</h2>
+            <div class="manual-row">
+              <div class="mystery-viz" id="mystery-viz" aria-label="Vista creativa">
+                <div class="mystery-bar mystery-bar--1"></div>
+                <div class="mystery-bar mystery-bar--2"></div>
+                <div class="mystery-bar mystery-bar--3"></div>
+              </div>
+              <div class="area-target" id="area-target">
+                <span class="area-label">Area creativa</span>
+                <span class="area-swatch"></span>
+              </div>
+            </div>
+            <svg class="small-manual-svg" id="small-manual-svg" width="120" height="70" viewBox="0 0 120 70" role="img" aria-label="Mini diagramma">
+              <rect x="1" y="1" width="118" height="68" rx="10" fill="#fef3c7" stroke="#f59e0b" stroke-width="2" />
+              <circle cx="34" cy="35" r="16" fill="#ef4444" />
+              <rect x="62" y="25" width="36" height="20" rx="5" fill="#3b82f6" />
+            </svg>
+          </div>
+        </div>
+      </div>
+      <div class="spacer"></div>
+    </div>
+    <script>
+      for (const id of ['mystery-viz', 'area-target', 'small-manual-svg']) {
+        document.getElementById(id).addEventListener('click', () => {
+          document.documentElement.dataset.manualClicked = id;
+        });
+      }
+    </script>
+  </body>
+</html>

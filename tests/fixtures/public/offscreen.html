@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture fuori viewport</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+  </head>
+  <body class="theme-light">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Contenuti fuori viewport</h1>
+        <span class="page-note">Scorrimento automatico e limite elemento oversize</span>
+      </header>
+      <div class="spacer" id="top-spacer"></div>
+      <div class="chat">
+        <div class="message message--plain" data-message-author-role="assistant">
+          <div class="chart-container" id="far-chart" aria-label="Grafico lontano">
+            <div class="chart-head">
+              <h3 class="chart-heading">Fuori viewport</h3>
+              <span class="chart-kicker">scroll</span>
+            </div>
+            <div class="html-bars">
+              <div class="html-bar html-bar--one"><span>42</span></div>
+              <div class="html-bar html-bar--two"><span>68</span></div>
+              <div class="html-bar html-bar--three"><span>88</span></div>
+            </div>
+            <div class="html-legend">
+              <span><i style="background: #ef4444"></i>Q1</span>
+              <span><i style="background: #3b82f6"></i>Q2</span>
+              <span><i style="background: #22c55e"></i>Q3</span>
+            </div>
+          </div>
+        </div>
+        <div class="message message--plain" data-message-author-role="assistant">
+          <div class="chart-container oversized-chart" id="oversized-chart" aria-label="Grafico gigante">
+            <div class="chart-head">
+              <h3 class="chart-heading">Troppo grande</h3>
+              <span class="chart-kicker">1200 × 900</span>
+            </div>
+            <div class="html-bars">
+              <div class="html-bar html-bar--one"><span>42</span></div>
+              <div class="html-bar html-bar--two"><span>68</span></div>
+              <div class="html-bar html-bar--three"><span>88</span></div>
+            </div>
+            <div class="html-legend">
+              <span><i style="background: #ef4444"></i>Q1</span>
+              <span><i style="background: #3b82f6"></i>Q2</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="spacer" style="height: 700px"></div>
+    </div>
+  </body>
+</html>

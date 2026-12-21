@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture immagine raster</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+  </head>
+  <body class="theme-light">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Immagine raster</h1>
+        <button class="icon-button" aria-label="Icona decorativa">
+          <img src="/assets/avatar.png" width="24" height="24" alt="icona" class="icon" />
+        </button>
+      </header>
+      <div class="chat">
+        <div class="message message--plain" data-message-author-role="assistant">
+          <div class="figure-card">
+            <img
+              id="raster-image"
+              class="chart-image"
+              src="/assets/chart-image.png"
+              width="960"
+              height="540"
+              alt="Grafico raster crescita ricavi"
+            />
+            <p class="figure-caption">Immagine raster 960×540 mostrata a 480×270.</p>
+          </div>
+          <div style="display: flex; align-items: center; gap: 10px; margin-top: 12px">
+            <img class="avatar" src="/assets/avatar.png" width="48" height="48" alt="Avatar utente" />
+            <img src="/assets/avatar.png" width="120" height="36" style="width: 120px; height: 36px" alt="Logo" class="logo" />
+            <span>Testo della risposta</span>
+          </div>
+        </div>
+        <div class="message message--plain" data-message-author-role="user">
+          <div class="figure-card">
+            <img src="/assets/chart-image.png" width="480" height="270" style="width: 480px; height: 270px; display: block" alt="Immagine dell'utente" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

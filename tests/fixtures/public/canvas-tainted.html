@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture Canvas contaminato</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+  </head>
+  <body class="theme-light">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Canvas contaminato (cross-origin)</h1>
+        <span class="page-note">toBlob fallisce · fallback captureVisibleTab</span>
+      </header>
+      <div class="chat">
+        <div class="message message--plain" data-message-author-role="assistant">
+          <div class="figure-card">
+            <canvas id="tainted-canvas" class="chart-canvas" width="960" height="540" aria-label="Canvas contaminato"></canvas>
+            <p class="figure-caption">Immagine cross-origin senza CORS disegnata nel canvas: export nativo non leggibile.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      (() => {
+        const canvas = document.getElementById('tainted-canvas');
+        const ctx = canvas.getContext('2d');
+        const image = new Image();
+        image.onload = () => {
+          ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(40, 400, 220, 100);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+          ctx.fillRect(260, 40, 440, 74);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '700 34px Arial, sans-serif';
+          ctx.fillText('Canvas cross-origin', 286, 88);
+          document.documentElement.dataset.fixtureReady = 'true';
+        };
+        image.onerror = () => {
+          document.documentElement.dataset.fixtureReady = 'error';
+        };
+        image.src = 'http://127.0.0.1:4174/assets/chart-image.png';
+      })();
+    </script>
+  </body>
+</html>

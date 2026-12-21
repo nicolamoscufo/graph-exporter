@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture Shadow DOM aperto</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+  </head>
+  <body class="theme-light">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Shadow DOM aperto</h1>
+        <span class="page-note">Shadow root creato 500 ms dopo il primo scan</span>
+      </header>
+      <div class="chat">
+        <div class="message message--plain" data-message-author-role="assistant">
+          <div id="shadow-host" style="display: block; width: 420px; height: 220px"></div>
+          <p class="page-note">Il contenuto vive in uno shadow root aperto.</p>
+        </div>
+      </div>
+    </div>
+    <script>
+      setTimeout(() => {
+        const host = document.getElementById('shadow-host');
+        const root = host.attachShadow({ mode: 'open' });
+        root.innerHTML = `
+          <style>
+            :host { display: block; width: 420px; height: 220px; }
+            svg { display: block; width: 420px; height: 220px; }
+            .frame { fill: #ecfeff; stroke: #0891b2; stroke-width: 3; }
+            .bar-a { fill: #f97316; }
+            .bar-b { fill: #8b5cf6; }
+            .bar-c { fill: #10b981; }
+            text { font-family: "Trebuchet MS", Arial, sans-serif; font-size: 20px; font-weight: 700; fill: #164e63; }
+          </style>
+          <svg id="shadow-chart" viewBox="0 0 420 220" width="420" height="220" role="img" aria-label="Grafico in shadow DOM">
+            <rect class="frame" x="1.5" y="1.5" width="417" height="217" rx="14" />
+            <rect class="bar-a" x="42" y="102" width="70" height="84" rx="9" />
+            <rect class="bar-b" x="152" y="64" width="70" height="122" rx="9" />
+            <rect class="bar-c" x="262" y="34" width="70" height="152" rx="9" />
+            <text x="30" y="42">Shadow chart</text>
+          </svg>`;
+        document.documentElement.dataset.shadowAttached = 'true';
+      }, 500);
+    </script>
+  </body>
+</html>

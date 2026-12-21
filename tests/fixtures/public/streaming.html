@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture streaming simulato</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+  </head>
+  <body class="theme-light" data-streaming="true">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Risposta in streaming</h1>
+        <span class="page-note">Il grafico viene inserito dinamicamente mentre il testo continua ad arrivare</span>
+      </header>
+      <div class="chat">
+        <div class="message message--plain" id="stream-message" data-message-author-role="assistant">
+          <div class="stream-status"><span class="stream-dot" id="stream-dot"></span><span id="stream-label">Sto generando la risposta…</span></div>
+          <p id="stream-text">Analizzo i dati richiesti.</p>
+          <div id="stream-slot"></div>
+        </div>
+      </div>
+    </div>
+    <script>
+      (() => {
+        const slot = document.getElementById('stream-slot');
+        const text = document.getElementById('stream-text');
+        const dot = document.getElementById('stream-dot');
+        const label = document.getElementById('stream-label');
+        const chunks = [
+          ' Elaboro le serie storiche.',
+          ' Confronto i trimestri.',
+          ' Preparo la visualizzazione.',
+          ' Aggiungo legenda e valori.',
+          ' Verifico i totali.',
+          ' Controllo le percentuali.',
+          ' Rifinisco le etichette.',
+          ' Calcolo la crescita media.',
+          ' Riordino le conclusioni.',
+          ' Concludo la sintesi.',
+        ];
+        let index = 0;
+
+        setTimeout(() => {
+          slot.innerHTML = `
+            <div class="chart-container" id="stream-chart" aria-label="Grafico streaming">
+              <div class="chart-head">
+                <h3 class="chart-heading">Streaming 2026</h3>
+                <span class="chart-kicker">live</span>
+              </div>
+              <div class="html-bars">
+                <div class="html-bar html-bar--one" data-bar="one"><span>42</span></div>
+                <div class="html-bar html-bar--two" data-bar="two"><span>68</span></div>
+                <div class="html-bar html-bar--three" data-bar="three"><span>88</span></div>
+              </div>
+              <div class="html-legend">
+                <span><i style="background: #ef4444"></i>Q1</span>
+                <span><i style="background: #3b82f6"></i>Q2</span>
+                <span><i style="background: #22c55e"></i>Q3</span>
+              </div>
+            </div>`;
+        }, 140);
+
+        const timer = setInterval(() => {
+          if (index >= chunks.length) {
+            clearInterval(timer);
+            document.body.dataset.streaming = 'false';
+            dot.classList.add('is-done');
+            label.textContent = 'Risposta completata';
+            return;
+          }
+          text.append(chunks[index]);
+          index += 1;
+        }, 400);
+      })();
+    </script>
+  </body>
+</html>

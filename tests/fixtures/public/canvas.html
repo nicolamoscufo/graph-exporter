@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture Canvas</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+  </head>
+  <body class="theme-light">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Grafico Canvas</h1>
+        <span class="page-note">Backing store 960×540 · CSS 480×270</span>
+      </header>
+      <div class="chat">
+        <div class="message message--plain" data-message-author-role="assistant">
+          <div class="figure-card">
+            <canvas id="chart-canvas" class="chart-canvas" width="960" height="540" aria-label="Grafico Canvas vendite"></canvas>
+            <p class="figure-caption">Canvas nativo: nessun SVG disponibile.</p>
+          </div>
+          <button class="icon-button" aria-label="Canvas decorativo">
+            <canvas width="28" height="28" style="width: 24px; height: 24px"></canvas>
+          </button>
+        </div>
+      </div>
+    </div>
+    <script>
+      (() => {
+        const canvas = document.getElementById('chart-canvas');
+        const ctx = canvas.getContext('2d');
+        const W = canvas.width;
+        const H = canvas.height;
+        ctx.clearRect(0, 0, W, H);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '700 44px Georgia, serif';
+        ctx.fillText('Canvas 2026', 56, 76);
+
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 4;
+        for (const y of [160, 310, 460]) {
+          ctx.beginPath();
+          ctx.moveTo(84, y);
+          ctx.lineTo(W - 64, y);
+          ctx.stroke();
+        }
+
+        const bars = [
+          { x: 140, y: 240, w: 140, h: 220, color: '#ef4444' },
+          { x: 360, y: 160, w: 140, h: 300, color: '#3b82f6' },
+          { x: 580, y: 90, w: 140, h: 370, color: '#22c55e' },
+        ];
+        for (const bar of bars) {
+          ctx.fillStyle = bar.color;
+          ctx.beginPath();
+          ctx.roundRect(bar.x, bar.y, bar.w, bar.h, 18);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = '#475569';
+        ctx.font = '700 32px Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Q1', 210, 510);
+        ctx.fillText('Q2', 430, 510);
+        ctx.fillText('Q3', 650, 510);
+      })();
+    </script>
+  </body>
+</html>

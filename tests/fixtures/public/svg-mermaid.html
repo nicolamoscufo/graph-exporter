@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture Mermaid</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+  </head>
+  <body class="theme-light">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Diagramma Mermaid</h1>
+        <span class="page-note">SVG con aria-roledescription e contenitore .mermaid</span>
+      </header>
+      <div class="chat">
+        <div class="message message--plain" data-message-author-role="assistant">
+          <div class="mermaid" data-processed="true">
+            <svg
+              id="mermaid-1"
+              aria-roledescription="flowchart-v2"
+              viewBox="0 0 520 280"
+              width="520"
+              height="280"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <defs>
+                <marker id="mermaid-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569" />
+                </marker>
+              </defs>
+              <g class="edgePaths">
+                <path class="edge" d="M 180 70 C 240 70, 270 70, 330 70" marker-end="url(#mermaid-arrow)" />
+                <path class="edge" d="M 400 100 C 400 140, 320 150, 280 180" marker-end="url(#mermaid-arrow)" />
+                <path class="edge" d="M 105 100 C 105 140, 170 150, 210 180" marker-end="url(#mermaid-arrow)" />
+              </g>
+              <g class="nodes">
+                <g class="node" transform="translate(40, 42)">
+                  <rect width="140" height="56" rx="12" />
+                  <text x="70" y="35" text-anchor="middle">Domanda</text>
+                </g>
+                <g class="node" transform="translate(330, 42)">
+                  <rect width="150" height="56" rx="12" />
+                  <text x="75" y="35" text-anchor="middle">Risposta</text>
+                </g>
+                <g class="node" transform="translate(185, 180)">
+                  <rect width="160" height="56" rx="12" />
+                  <text x="80" y="35" text-anchor="middle">Grafico</text>
+                </g>
+              </g>
+              <text class="edgeLabel" x="255" y="58" text-anchor="middle">genera</text>
+              <text class="edgeLabel" x="372" y="152" text-anchor="middle">esporta</text>
+              <text class="edgeLabel" x="122" y="152" text-anchor="middle">chiede</text>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
