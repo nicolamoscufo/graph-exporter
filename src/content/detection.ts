@@ -2,6 +2,7 @@ import {
   hasSubstantialSize,
   isChartHint,
   isChartLikeIframe,
+  isDecorativeLabel,
   isDecorativeName,
   isMermaidSvg,
   tokenizeName,
@@ -16,7 +17,7 @@ import {
   isElementHidden,
   isOverlayElement,
 } from './dom';
-import type { RawCandidate } from './types';
+import type { RawCandidate, ScopeAlternative } from './types';
 
 /** Controlli, navigazione e aree non informative: mai candidati automatici. */
 const CONTROL_CONTEXT =
@@ -231,6 +232,49 @@ function selectVisualCandidates(raw: RawCandidate[]): RawCandidate[] {
       (wrapper) => wrapper !== candidate && composedContains(wrapper.element, candidate.element),
     );
 
+  const asContainerAlternative = (wrapper: RawCandidate): ScopeAlternative => ({
+    element: wrapper.element,
+    kind: 'html',
+    vector: false,
+    label: wrapper.label || 'Contenitore esterno',
+    limitation: 'capture-only',
+    role: 'container',
+  });
+
+  const asGraphicAlternative = (candidate: RawCandidate): ScopeAlternative => {
+    const alternative: ScopeAlternative = {
+      element: candidate.element,
+      kind: candidate.kind,
+      vector: candidate.vector,
+      label: candidate.label,
+      role: 'graphic',
+    };
+    if (candidate.vectorElement) alternative.vectorElement = candidate.vectorElement;
+    if (candidate.variant) alternative.variant = candidate.variant;
+    if (candidate.limitation) alternative.limitation = candidate.limitation;
+    if (candidate.limitationDetail) alternative.limitationDetail = candidate.limitationDetail;
+    return alternative;
+  };
+
+  const outerHtmlWrappers = (element: Element): RawCandidate[] => {
+    const seen = new Set<Element>();
+    const wrappers: RawCandidate[] = [];
+    for (const other of raw) {
+      if (other.kind !== 'html' || other.element === element) continue;
+      if (!composedContains(other.element, element) || seen.has(other.element)) continue;
+      seen.add(other.element);
+      wrappers.push(other);
+    }
+    // Dal più vicino al più esterno: la toolbar mostra per prima l'alternativa
+    // più aderente al candidato.
+    wrappers.sort((a, b) => {
+      const aContainsB = composedContains(a.element, b.element) ? 1 : 0;
+      const bContainsA = composedContains(b.element, a.element) ? -1 : 0;
+      return aContainsB + bContainsA;
+    });
+    return wrappers;
+  };
+
   const selected: RawCandidate[] = [];
   for (const candidate of raw) {
     if (preferredAbsorbing.has(candidate)) {
@@ -241,6 +285,7 @@ function selectVisualCandidates(raw: RawCandidate[]): RawCandidate[] {
         vector: false,
         label: candidate.label || core.label,
         limitation: 'capture-only',
+        scopeRole: 'wrapper',
       };
       if (core.variant) composite.variant = core.variant;
       const vectorSource = core.kind === 'svg' ? (core.vectorElement ?? core.element) : undefined;
@@ -248,12 +293,23 @@ function selectVisualCandidates(raw: RawCandidate[]): RawCandidate[] {
         composite.vector = true;
         composite.vectorElement = vectorSource;
       }
+      const options: ScopeAlternative[] = [];
+      if (core.element !== candidate.element) {
+        options.push(asGraphicAlternative(core));
+      }
+      for (const wrapper of outerHtmlWrappers(candidate.element)) {
+        options.push(asContainerAlternative(wrapper));
+      }
+      if (options.length > 0) composite.scopeOptions = options;
       selected.push(composite);
       continue;
     }
     if (absorbing.has(candidate)) continue;
     if (insideAbsorbing(candidate)) continue;
     if ((descendants.get(candidate)?.length ?? 0) > 0) continue;
+    candidate.scopeRole = candidate.kind === 'html' ? 'wrapper' : 'graphic';
+    const containerOptions = outerHtmlWrappers(candidate.element).map(asContainerAlternative);
+    if (containerOptions.length > 0) candidate.scopeOptions = containerOptions;
     selected.push(candidate);
   }
   return selected;
@@ -299,7 +355,7 @@ function collectFromDocument(
   for (const scanRoot of scanRoots) {
     deepWalk(scanRoot, (element) => {
       if (context.seen.has(element)) return;
-      if (element.id === 'cge-root' || isOverlayElement(element)) return;
+      if (isOverlayElement(element)) return;
       if (element.ownerDocument !== doc) return;
       context.seen.add(element);
       const candidate = classifyElement(context, element, scanRoot, depth);
@@ -533,9 +589,11 @@ function hasDecorativeContext(element: Element, scanRoot: Element, includeImageS
   let current: Element | null = element;
   let depth = 0;
   while (current && depth <= 4) {
-    const attributes = ['class', 'id', 'aria-label', 'alt', 'title', 'data-testid', 'data-icon', 'name'];
-    for (const attribute of attributes) {
+    for (const attribute of ['class', 'id', 'data-testid', 'data-icon']) {
       if (isDecorativeName(current.getAttribute(attribute))) return true;
+    }
+    for (const attribute of ['aria-label', 'alt', 'title', 'name']) {
+      if (isDecorativeLabel(current.getAttribute(attribute))) return true;
     }
     if (includeImageSrc && depth === 0) {
       const src = current.getAttribute('src');

@@ -7,7 +7,13 @@ import {
   type ViewportMappingMetrics,
 } from '../shared/geometry';
 import type { Box } from '../shared/types';
-import { buildUpscaleNotice, loadScreenshot, requestVisibleCapture, type CaptureOverlayHooks } from './capture-core';
+import {
+  buildUpscaleNotice,
+  loadScreenshot,
+  pauseAnimationsForCapture,
+  requestVisibleCapture,
+  type CaptureOverlayHooks,
+} from './capture-core';
 import {
   collectAccessibleFrameDocuments,
   composedContains,
@@ -328,7 +334,7 @@ function findDynamicBlockers(
       const stack = document.elementsFromPoint(x, y);
       let candidateBlocker: Element | null = null;
       for (const node of stack) {
-        if (node.id === 'cge-root' || isOverlayElement(node)) continue;
+        if (isOverlayElement(node)) continue;
         if (node === target || target.contains(node) || composedContains(node, target)) break;
         if (alreadyHidden.has(node)) continue;
         if (node === document.documentElement || node === document.body) {
@@ -341,6 +347,77 @@ function findDynamicBlockers(
     }
   }
   return [...blockers];
+}
+
+interface PositionedOverlay {
+  element: Element;
+  rect: Box;
+}
+
+/**
+ * Overlay con position:absolute e pointer-events:none (es. gradienti, barre
+ * flottanti non interattive): elementsFromPoint li ignora. Li raccogliamo una
+ * volta per cattura e, durante il sondaggio di ogni riquadro, abilitiamo
+ * temporaneamente pointer-events:auto per farli emergere solo se sono SOPRA
+ * al target; poi ripristiniamo lo stile.
+ */
+function collectPointerNoneOverlays(target: Element, doc: Document): PositionedOverlay[] {
+  const overlays: PositionedOverlay[] = [];
+  if (!doc.documentElement) return overlays;
+  deepWalk(doc.documentElement, (element) => {
+    if (element === target || element.contains(target) || target.contains(element)) return;
+    if (isOverlayElement(element)) return;
+    const win = element.ownerDocument.defaultView;
+    const style = win?.getComputedStyle(element);
+    if (!style || style.position !== 'absolute' || style.pointerEvents !== 'none') return;
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return;
+    if (Number.parseFloat(style.opacity) === 0) return;
+    const rect = getComposedRect(element);
+    if (rect.width <= 0 || rect.height <= 0) return;
+    overlays.push({ element, rect });
+  });
+  return overlays;
+}
+
+interface TemporarilyEnabled {
+  element: Element;
+  value: string;
+  priority: string;
+}
+
+function enableNoneOverlaysForProbe(
+  overlays: PositionedOverlay[],
+  tileViewport: Box,
+  hiddenSet: Set<Element>,
+): TemporarilyEnabled[] {
+  const enabled: TemporarilyEnabled[] = [];
+  for (const overlay of overlays) {
+    if (hiddenSet.has(overlay.element)) continue;
+    const intersects =
+      overlay.rect.left < tileViewport.right &&
+      overlay.rect.right > tileViewport.left &&
+      overlay.rect.top < tileViewport.bottom &&
+      overlay.rect.bottom > tileViewport.top;
+    if (!intersects) continue;
+    const style = (overlay.element as HTMLElement).style;
+    if (!style) continue;
+    enabled.push({
+      element: overlay.element,
+      value: style.getPropertyValue('pointer-events'),
+      priority: style.getPropertyPriority('pointer-events'),
+    });
+    style.setProperty('pointer-events', 'auto', 'important');
+  }
+  return enabled;
+}
+
+function restoreProbeStyles(enabled: TemporarilyEnabled[]): void {
+  for (const item of enabled) {
+    const style = (item.element as HTMLElement).style;
+    if (!style) continue;
+    if (item.value) style.setProperty('pointer-events', item.value, item.priority);
+    else style.removeProperty('pointer-events');
+  }
 }
 
 function buildTiles(total: number, tileSize: number, overlap: number): TileRange[] {
@@ -428,6 +505,7 @@ export async function captureStitchedElementToPng(
   const innerChain = firstWindowIndex >= 0 ? chain.slice(0, firstWindowIndex + 1) : chain;
   const outerChain = firstWindowIndex >= 0 ? chain.slice(firstWindowIndex + 1) : [];
   const overlays = collectOverlayElements(element, document);
+  const pointerNoneOverlays = collectPointerNoneOverlays(element, document);
   const targetDocument = options.targetDocument ?? document;
   const canvas = targetDocument.createElement('canvas');
   canvas.width = target.width;
@@ -451,6 +529,7 @@ export async function captureStitchedElementToPng(
   const rows = buildTiles(height, tileHeight, TILE_OVERLAP);
 
   options.hideOverlay();
+  const resumeAnimations = pauseAnimationsForCapture();
   const hiddenOverlays = hideOverlays(overlays);
   const hiddenSet = new Set<Element>(hiddenOverlays.map((item) => item.element));
   let upscaleNotice: string | undefined;
@@ -496,7 +575,13 @@ export async function captureStitchedElementToPng(
         // Nasconde eventuali ostacoli non rilevati staticamente (position
         // absolute, overlay di terze parti, ecc.) che coprono questo riquadro.
         for (let guard = 0; guard < 3; guard += 1) {
-          const blockers = findDynamicBlockers(element, tileViewport, hiddenSet);
+          const probeStyles = enableNoneOverlaysForProbe(pointerNoneOverlays, tileViewport, hiddenSet);
+          let blockers: Element[];
+          try {
+            blockers = findDynamicBlockers(element, tileViewport, hiddenSet);
+          } finally {
+            restoreProbeStyles(probeStyles);
+          }
           if (blockers.length === 0) break;
           for (const blocker of blockers) {
             if (hiddenSet.has(blocker)) continue;
@@ -568,6 +653,7 @@ export async function captureStitchedElementToPng(
     return { blob, width: target.width, height: target.height, ...(upscaleNotice ? { notice: upscaleNotice } : {}) };
   } finally {
     restoreOverlays(hiddenOverlays);
+    resumeAnimations();
     options.showOverlay();
   }
 }

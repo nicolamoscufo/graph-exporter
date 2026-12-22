@@ -138,6 +138,27 @@ test.describe('Wrapper completo invece dell’elemento più interno', () => {
     expect([rendered.width, rendered.height]).toEqual([480, 280]);
     expect(isNearColor(pixelAt(rendered, 46, 70), [139, 92, 246, 255], 10)).toBe(true);
     expect(isNearColor(pixelAt(rendered, 6, 6), [11, 18, 32, 255], 6)).toBe(true);
+
+    // Selettore area nella toolbar: passa da Card a Solo grafico e torna a Card.
+    await hoverAndShowToolbar(page, page.locator('#inner-diagram'));
+    const scopeButton = page.locator('[data-cge-scope]');
+    await expect(scopeButton).toBeVisible();
+    await expect(scopeButton).toContainText('Solo grafico');
+    await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'wrapper');
+    await expect(scopeButton).toHaveAttribute('data-cge-scope-next', 'graphic');
+    await scopeButton.click();
+    await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'graphic');
+    await expect(scopeButton).toContainText('Card');
+    await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Rete neurale');
+    await expect(toolbarButton(page, 'download-svg')).toHaveAttribute('title', /vettoriale/);
+    const innerOnly = await clickDownload(page, 'download-png');
+    const innerOnlyImage = await readPng((await innerOnly.path())!);
+    expect([innerOnlyImage.width, innerOnlyImage.height]).toEqual([960, 560]);
+    // Torna alla card completa cliccando di nuovo il selettore area.
+    await scopeButton.click();
+    await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'wrapper');
+    await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Diagramma rete neurale');
+    await expect(toolbarButton(page, 'download-svg')).toHaveAttribute('title', /grafico interno/i);
     await page.close();
   });
 
@@ -186,6 +207,22 @@ test.describe('Wrapper completo invece dell’elemento più interno', () => {
     expect(isNearColor(pixelAt(image, 20, 20), [11, 18, 32, 255], 6)).toBe(true);
     // Il viola dell'SVG interno è presente; il testo della card è incluso.
     expect(countRegion(image, 700, 60, 1000, 260, [139, 92, 246], 30)).toBeGreaterThan(100);
+
+    // Ciclo delle aree: Card → Solo grafico → Contenitore esterno → Card.
+    await hoverAndShowToolbar(page, page.locator('#nested-card-svg'));
+    const scopeButton = page.locator('[data-cge-scope]');
+    await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'wrapper');
+    await expect(scopeButton).toContainText('Solo grafico');
+    await scopeButton.click();
+    await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'graphic');
+    await expect(scopeButton).toContainText('Contenitore esterno');
+    await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Grafico annidato');
+    await scopeButton.click();
+    await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'container');
+    await expect(scopeButton).toContainText('Card');
+    await scopeButton.click();
+    await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'wrapper');
+    await expect(scopeButton).toContainText('Solo grafico');
     await page.close();
   });
 

@@ -68,8 +68,8 @@ input {
 .popup {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 13px 10px;
+  gap: 7px;
+  padding: 10px 13px 9px;
   background: var(--bg);
   color: var(--text);
 }
@@ -111,8 +111,8 @@ input {
 .card {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 10px 12px 11px;
+  gap: 8px;
+  padding: 9px 12px 10px;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--card);

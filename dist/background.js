@@ -70,5 +70,5 @@ async function r(e) {
 }
 chrome.runtime.onMessage.addListener((t, n, i) => n.id !== chrome.runtime.id || !e(t) ? !1 : t.type === "CGE_PING" ? (i({
 	ok: !0,
-	version: "1.5.0"
+	version: "2.0.0"
 }), !1) : t.type === "CGE_CAPTURE_VISIBLE" && (r(n).then(i), !0));

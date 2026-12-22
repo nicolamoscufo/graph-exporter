@@ -31,7 +31,7 @@ describe('manifest di produzione', () => {
     const manifest = await readJson<Manifest>('src/manifest.json');
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.name).toBe('ChatGPT Graph Exporter');
-    expect(manifest.permissions).toEqual(['storage', 'activeTab', 'clipboardWrite']);
+    expect(manifest.permissions).toEqual(['storage', 'activeTab', 'clipboardWrite', 'scripting']);
     expect(manifest.host_permissions).toEqual(['https://chatgpt.com/*']);
     expect(manifest.optional_permissions).toBeUndefined();
     expect(manifest.optional_host_permissions).toBeUndefined();

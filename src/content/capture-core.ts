@@ -104,3 +104,29 @@ export function buildUpscaleNotice(
   if (targetWidth <= nativeWidth + 0.5 && targetHeight <= nativeHeight + 0.5) return undefined;
   return `Cattura schermo nativa ${Math.max(1, Math.round(nativeWidth))}×${Math.max(1, Math.round(nativeHeight))} px: il PNG ${scale}x (${targetWidth}×${targetHeight} px) è un ingrandimento. Per la massima nitidezza usa 1x oppure l’export SVG/nativo.`;
 }
+
+/**
+ * Congela animazioni/transizioni e nasconde il caret durante la cattura,
+ * usando un constructable stylesheet (non soggetto alla CSP della pagina).
+ * Restituisce la funzione di ripristino; in caso di errore non fa nulla.
+ */
+export function pauseAnimationsForCapture(): () => void {
+  try {
+    if (typeof CSSStyleSheet === 'undefined' || !('adoptedStyleSheets' in document)) return () => {};
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(
+      '*, *::before, *::after { animation-play-state: paused !important; transition: none !important; caret-color: transparent !important; }',
+    );
+    const previous = document.adoptedStyleSheets;
+    document.adoptedStyleSheets = [...previous, sheet];
+    return () => {
+      try {
+        document.adoptedStyleSheets = previous;
+      } catch {
+        // ignora
+      }
+    };
+  } catch {
+    return () => {};
+  }
+}

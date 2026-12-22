@@ -25,15 +25,15 @@ export function isShadowRoot(node: Node | null | undefined): node is ShadowRoot 
   return !!node && node.nodeType === DOCUMENT_FRAGMENT_NODE && 'host' in node;
 }
 
+export function isOverlayHost(el: Element): boolean {
+  return el.id === OVERLAY_ID && el.hasAttribute('data-cge-root');
+}
+
 export function isOverlayElement(el: Element): boolean {
   const root = el.getRootNode();
-  if (isElement(root)) {
-    return (root as Element).id === OVERLAY_ID;
-  }
-  if (isShadowRoot(root)) {
-    return root.host.id === OVERLAY_ID;
-  }
-  return el.id === OVERLAY_ID;
+  if (isElement(root)) return isOverlayHost(root);
+  if (isShadowRoot(root)) return isOverlayHost(root.host);
+  return isOverlayHost(el);
 }
 
 /**
@@ -42,12 +42,12 @@ export function isOverlayElement(el: Element): boolean {
  */
 export function deepWalk(root: Document | ShadowRoot | Element, visit: (element: Element) => void): void {
   if (isElement(root)) {
-    if (root.id === OVERLAY_ID) return;
+    if (isOverlayHost(root)) return;
     visit(root);
   }
   const all = root.querySelectorAll('*');
   for (const element of all) {
-    if (element.id === OVERLAY_ID) continue;
+    if (isOverlayHost(element)) continue;
     visit(element);
     const shadow = element.shadowRoot;
     if (shadow) deepWalk(shadow, visit);
@@ -94,14 +94,14 @@ export function collectOpenShadowRootsDeep(doc: Document): ShadowRoot[] {
 
 export function collectOpenShadowRoots(root: Document | ShadowRoot | Element, out: ShadowRoot[] = []): ShadowRoot[] {
   if (isElement(root)) {
-    if (root.id === OVERLAY_ID) return out;
+    if (isOverlayHost(root)) return out;
     if (root.shadowRoot) {
       out.push(root.shadowRoot);
       collectOpenShadowRoots(root.shadowRoot, out);
     }
   }
   for (const element of root.querySelectorAll('*')) {
-    if (element.id === OVERLAY_ID) continue;
+    if (isOverlayHost(element)) continue;
     if (element.shadowRoot) {
       out.push(element.shadowRoot);
       collectOpenShadowRoots(element.shadowRoot, out);
@@ -194,8 +194,61 @@ export function intersectBoxes(a: Box, b: Box): Box | null {
 }
 
 /**
- * Porzione visibile del rettangolo dell'elemento, ritagliata da viewport e
- * viewport degli iframe same-origin attraversati.
+ * Ritaglia un rettangolo (coordinate top) con i padding box degli antenati
+ * che hanno overflow nascosto/scrollabile, così un elemento tagliato da un
+ * contenitore `overflow:hidden` non viene considerato completamente visibile.
+ */
+function clipByOverflowAncestors(element: Element, initial: Box): Box | null {
+  let rect: Box | null = initial;
+  const clipWith = (start: Element | null): boolean => {
+    let current = start;
+    let guard = 0;
+    while (current && rect && guard < 200) {
+      guard += 1;
+      const doc = current.ownerDocument;
+      const win = doc.defaultView;
+      if (win && current !== doc.documentElement && current !== doc.body) {
+        const style = win.getComputedStyle(current);
+        if (style.overflowX !== 'visible' || style.overflowY !== 'visible') {
+          const composed = getComposedRect(current);
+          const clip = boxFromEdges(
+            composed.left + current.clientLeft,
+            composed.top + current.clientTop,
+            composed.left + current.clientLeft + current.clientWidth,
+            composed.top + current.clientTop + current.clientHeight,
+          );
+          rect = intersectBoxes(rect, clip);
+          if (!rect) return false;
+        }
+      }
+      current = composedParentElement(current);
+    }
+    return rect !== null;
+  };
+
+  if (!clipWith(composedParentElement(element))) return null;
+
+  // Antenati con overflow negli eventuali frame genitori.
+  let doc = element.ownerDocument;
+  let frameGuard = 0;
+  while (doc !== document && frameGuard < 10) {
+    frameGuard += 1;
+    let frame: Element | null = null;
+    try {
+      frame = doc.defaultView?.frameElement ?? null;
+    } catch {
+      frame = null;
+    }
+    if (!frame) break;
+    if (!clipWith(composedParentElement(frame))) return null;
+    doc = frame.ownerDocument;
+  }
+  return rect;
+}
+
+/**
+ * Porzione visibile del rettangolo dell'elemento, ritagliata da viewport,
+ * antenati con overflow e viewport degli iframe same-origin attraversati.
  */
 export function getVisibleComposedRect(element: Element): Box | null {
   let rect = getComposedRect(element);
@@ -203,6 +256,9 @@ export function getVisibleComposedRect(element: Element): Box | null {
   if (!topWin) return null;
   rect = intersectBoxes(rect, boxFromEdges(0, 0, topWin.innerWidth, topWin.innerHeight))!;
   if (!rect) return null;
+  const clippedByAncestors = clipByOverflowAncestors(element, rect);
+  if (!clippedByAncestors) return null;
+  rect = clippedByAncestors;
 
   const doc = element.ownerDocument;
   if (doc === document) return rect;
@@ -245,8 +301,20 @@ export function isElementHidden(element: Element): boolean {
   const style = getWindowStyle(element);
   if (!style) return true;
   if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return true;
-  const opacity = Number.parseFloat(style.opacity);
-  if (Number.isFinite(opacity) && opacity <= 0) return true;
+  // L'opacity non è ereditata: va moltiplicata lungo gli antenati compositi.
+  let cumulativeOpacity = 1;
+  let current: Element | null = element;
+  let guard = 0;
+  while (current && guard < 100) {
+    guard += 1;
+    const currentStyle = getWindowStyle(current);
+    if (currentStyle) {
+      const opacity = Number.parseFloat(currentStyle.opacity);
+      if (Number.isFinite(opacity)) cumulativeOpacity *= Math.max(0, opacity);
+    }
+    if (cumulativeOpacity <= 0.01) return true;
+    current = composedParentElement(current);
+  }
   const rect = element.getBoundingClientRect();
   return rect.width <= 0 || rect.height <= 0;
 }

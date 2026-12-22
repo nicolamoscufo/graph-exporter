@@ -562,6 +562,8 @@ async function embedFonts(
       if (remaining <= 0) break;
       let dataUrl: string | null = null;
       if (rawUrl.startsWith('data:')) {
+        // Anche i data URL inline già presenti sono soggetti ai limiti.
+        if (Math.floor((rawUrl.length * 3) / 4) > remaining) continue;
         dataUrl = rawUrl;
       } else {
         dataUrl = await fetchAsDataUrl(rawUrl, doc, remaining);
@@ -586,7 +588,7 @@ async function inlineSvgImages(
 ): Promise<boolean> {
   let totalBytes = 0;
   let unresolved = false;
-  const images = Array.from(clone.querySelectorAll('image'));
+  const images = Array.from(clone.querySelectorAll('image, feImage'));
   for (const image of images) {
     const href = image.getAttribute('href');
     const xlink = image.getAttributeNS(XLINK_NS, 'href') ?? image.getAttribute('xlink:href');
@@ -614,6 +616,25 @@ async function inlineSvgImages(
     }
     totalBytes += Math.floor((dataUrl.length * 3) / 4);
     setImageHref(image, dataUrl, href !== null, xlink !== null);
+  }
+
+  // I riferimenti <use> esterni (es. sprite.svg#icon) non sono incorporabili
+  // in modo affidabile in un SVG autonomo: meglio segnalarli come irrisolti
+  // così il PNG ricade sulla cattura visibile.
+  for (const use of Array.from(clone.querySelectorAll('use'))) {
+    const href = use.getAttribute('href');
+    const xlink = use.getAttributeNS(XLINK_NS, 'href') ?? use.getAttribute('xlink:href');
+    const raw = (href ?? xlink ?? '').trim();
+    if (!raw || raw.startsWith('#') || raw.startsWith('data:')) continue;
+    const internal = resolveInternalReference(raw, doc);
+    if (internal) {
+      setImageHref(use, internal, href !== null, xlink !== null);
+      continue;
+    }
+    unresolved = true;
+    if (!warnings.some((warning) => warning.includes('<use>'))) {
+      warnings.push('Alcuni riferimenti <use> esterni all’SVG non sono stati incorporati.');
+    }
   }
   return unresolved;
 }
@@ -662,9 +683,46 @@ function applyComputedStyles(originalSvg: SVGSVGElement, clone: SVGSVGElement): 
   }
 }
 
+/** Rileva <use> con riferimenti esterni (non incorporabili in modo affidabile). */
+function hasExternalUseReferences(svg: SVGSVGElement, doc: Document): boolean {
+  for (const use of Array.from(svg.querySelectorAll('use'))) {
+    const raw = (
+      use.getAttribute('href') ??
+      use.getAttributeNS(XLINK_NS, 'href') ??
+      use.getAttribute('xlink:href') ??
+      ''
+    ).trim();
+    if (!raw || raw.startsWith('#') || raw.startsWith('data:')) continue;
+    if (resolveInternalReference(raw, doc)) continue;
+    return true;
+  }
+  return false;
+}
+
+/** Sostituisce con `none` ogni url(...) esterno in un foglio CSS. */
+function stripExternalCssUrls(css: string): string {
+  return css.replace(/url\(\s*(['"]?)([^)]*?)\1\s*\)/gi, (match, _quote: string, rawTarget: string) => {
+    const target = rawTarget.trim();
+    if (!target || target.startsWith('#') || target.startsWith('data:')) return match;
+    return 'none';
+  });
+}
+
 function sanitizeClone(clone: SVGSVGElement, doc: Document): void {
-  for (const script of Array.from(clone.querySelectorAll('script'))) script.remove();
-  for (const unsafe of Array.from(clone.querySelectorAll('iframe, object, embed'))) unsafe.remove();
+  // Elementi attivi o in grado di caricare risorse esterne anche dentro
+  // <foreignObject>: rimossi completamente.
+  const unsafeSelector =
+    'script, iframe, object, embed, meta, base, form, input, button, textarea, select, link, audio, video';
+  for (const unsafe of Array.from(clone.querySelectorAll(unsafeSelector))) unsafe.remove();
+
+  // Animazioni SMIL che potrebbero modificare href o gestori di eventi.
+  for (const animation of Array.from(clone.querySelectorAll('set, animate, animateTransform, animateMotion'))) {
+    const attributeName = (animation.getAttribute('attributeName') ?? '').trim().toLowerCase();
+    if (attributeName === 'href' || attributeName === 'xlink:href' || attributeName.startsWith('on')) {
+      animation.remove();
+    }
+  }
+
   for (const element of [clone, ...Array.from(clone.querySelectorAll('*'))]) {
     for (const attribute of Array.from(element.attributes)) {
       const name = attribute.name;
@@ -673,9 +731,25 @@ function sanitizeClone(clone: SVGSVGElement, doc: Document): void {
         element.removeAttribute(attribute.name);
         continue;
       }
-      if ((lower === 'href' || lower === 'xlink:href') && /^\s*javascript:/i.test(attribute.value)) {
-        element.removeAttribute(attribute.name);
-        continue;
+      if (lower === 'href' || lower === 'xlink:href') {
+        const value = attribute.value.trim();
+        if (/^(javascript|vbscript):/i.test(value)) {
+          element.removeAttribute(attribute.name);
+          continue;
+        }
+        // Sui link <a> non consentiamo data: (possibile HTML/script incorporato).
+        if (element.localName.toLowerCase() === 'a' && /^data:/i.test(value)) {
+          element.removeAttribute(attribute.name);
+          continue;
+        }
+        // <use> esterni: rimossi per evitare richieste di rete nel file esportato.
+        if (element.localName.toLowerCase() === 'use') {
+          const internal = resolveInternalReference(value, doc);
+          if (!value.startsWith('#') && !internal) {
+            element.removeAttribute(attribute.name);
+            continue;
+          }
+        }
       }
       if (URL_REFERENCE_ATTRIBUTES.has(lower)) {
         const normalized = normalizeAttributeReference(attribute.value, doc);
@@ -688,7 +762,7 @@ function sanitizeClone(clone: SVGSVGElement, doc: Document): void {
   }
   for (const style of Array.from(clone.querySelectorAll('style'))) {
     const css = style.textContent ?? '';
-    const cleaned = stripAtImports(normalizeCssUrlRefs(css, doc));
+    const cleaned = stripExternalCssUrls(stripAtImports(normalizeCssUrlRefs(css, doc)));
     if (cleaned !== css) style.textContent = cleaned;
   }
 }
@@ -747,14 +821,16 @@ export async function serializeSvgElement(
   clone.style.setProperty('height', `${height}px`);
 
   const warnings: string[] = [];
-  let hasUnresolvedResources = false;
+  const externalUse = hasExternalUseReferences(svg, doc);
+  if (externalUse) warnings.push('Alcuni riferimenti <use> esterni all’SVG non sono stati incorporati.');
+  let hasUnresolvedResources = externalUse;
 
   if (options.embedResources !== false) {
     const [fontResult, unresolvedImages] = await Promise.all([
       embedFonts(svg, doc).catch(() => ({ css: '', embedded: 0 })),
       inlineSvgImages(clone, doc, warnings).catch(() => true),
     ]);
-    hasUnresolvedResources = unresolvedImages;
+    hasUnresolvedResources = externalUse || unresolvedImages;
     if (fontResult.css) {
       const styleElement = doc.createElementNS(SVG_NS, 'style');
       styleElement.setAttribute('type', 'text/css');

@@ -17,6 +17,30 @@ Metodo: revisione manuale modulo per modulo, `tsc --noEmit --noUnusedLocals --no
 
 ---
 
+## 1-bis. Aggiornamento 2.0.0 — stato delle modifiche richieste
+
+Tutte le voci della roadmap applicabili in modo sicuro sono state implementate nella release **2.0.0** (42 test unitari, 44 test E2E: 43 PASS + 1 SKIP live).
+
+| Voce audit | Stato in 2.0.0 | Dettaglio |
+|---|---|---|
+| A – `activeTab` / UX catture | **Migliorata** (permesso opzionale non aggiunto) | Iniezione su richiesta e messaggi d'errore più chiari; resta necessario aprire il popup una volta sulla scheda prima di una cattura schermo diretta (nessun `<all_urls>` di default). |
+| B – Rilevamento / wrapper | **Risolto in parte** | Aggiunto nella toolbar il **selettore dell'area**: Solo grafico ↔ Card ↔ Contenitore esterno, con aggiornamento di pulsanti, note e anteprima. I token decorativi per `aria-label`/`alt`/`title`/`name` sono ora un sottoinsieme ristretto (`icon`, `logo`, `avatar`, `emoji`, `brand`, `favicon`), quindi titoli come «More sales 2026» non vengono più esclusi. Restano da riconoscere i wrapper senza alcun indizio strutturale. |
+| C – Solo `chatgpt.com` | **Risolto** | Il popup inietta `content.js` al volo su qualsiasi pagina `http/https` tramite `activeTab` + permesso `scripting`; rilevamento automatico e selezione manuale funzionano anche su altri siti (non persistenti dopo navigazione). |
+| D – Overlay `pointer-events:none` | **Risolto nello stitching** | Gli overlay `position:absolute` con `pointer-events:none` vengono abilitati temporaneamente al puntatore durante il sondaggio, nascosti se sopra il target e ripristinati; test su `none-overlay` in `tall-capture.html`. Restano possibili overlay non posizionati o presenti nella cattura singola (non a riquadri). |
+| E – Clipping antenati `overflow` | **Risolto** | `getVisibleComposedRect` interseca i padding box degli antenati con overflow nascosto/scrollabile (anche nei frame genitori); test E2E `clipped.html`. |
+| F – Qualità DPR 1 | **Mitigata** | Lanczos-3, copia 1:1, nota di ingrandimento e suggerimento nel popup. Non è stato aggiunto un profilo «Auto» separato per le catture. |
+| G – Performance | **Migliorata** | Pruning degli observer scollegati; ricerca shadow root tardive ogni 2 battiti (~1,8 s). Ricampionamento ancora sul main thread e selezione non ottimizzata: aperti. |
+| H – Sanitizzazione SVG | **Risolto** | Rimossi `<script>`, `<iframe>/<object>/<embed>`, `<meta>/<base>/<form>/<input>/<button>/<textarea>/<select>/<link>/<audio>/<video>`, animazioni SMIL su `href`/`on*`, `javascript:`/`vbscript:`, `data:` sui link `<a>`, URL esterni nei CSS (`none`), `@import`; test E2E `svg-unsafe.html`. |
+| I – `<use>` esterni | **Risolto** | Rilevati come risorsa irrisolta (nota + fallback a cattura per il PNG); l'attributo esterno viene rimosso dall'SVG esportato. |
+| J – Opacity cumulativa | **Risolto** | `isElementHidden` moltiplica l'opacity lungo gli antenati compositi. |
+| K – Animazioni durante la cattura | **Risolto** | Constructable stylesheet temporaneo su `document.adoptedStyleSheets` congela animazioni/transizioni e nasconde il caret, ripristinato nel `finally`. |
+| L – Collisione ID overlay | **Risolto** | L'overlay viene riconosciuto tramite `id` + `data-cge-root`; un elemento della pagina con lo stesso id non viene più rimosso né ignorato. |
+| M – Popup live | **Risolto** | Polling leggero ogni 1,5 s dello stato della scheda attiva mentre il popup è aperto. |
+| N – `CGE_START_MANUAL` durante export | **Risolto** | Il content script risponde `ok:false` con messaggio; il popup resta aperto e mostra l'errore. |
+| O – Copertura test | **Migliorata** | Nuovi test E2E: selettore area, iniezione su `localhost`, clipping `overflow:hidden`, sanitizzazione SVG, `<use>` esterni. Restano aperti live ChatGPT, Edge/Brave/Windows e test di accessibilità automatici. |
+
+---
+
 ## 2. Bug trovati e risolti in 1.5.0
 
 | # | Gravità | Area | Bug | Evidenza / riproduzione | Correzione |
@@ -75,12 +99,12 @@ Metodo: revisione manuale modulo per modulo, `tsc --noEmit --noUnusedLocals --no
 
 ---
 
-## 6. Esito test dopo le correzioni (1.5.0)
+## 6. Esito test dopo le correzioni (2.0.0)
 
 | Suite | Esito |
 |---|---|
 | TypeScript `tsc --noEmit` (anche `--noUnusedLocals --noUnusedParameters`) | PASS |
 | Unit test Vitest (6 file) | **42 / 42 PASS** |
-| E2E Playwright Chromium (41 test) | **40 PASS, 1 SKIP** (live ChatGPT non attivato) |
+| E2E Playwright Chromium (44 test) | **43 PASS, 1 SKIP** (live ChatGPT non attivato) |
 | `npm audit` | 0 vulnerabilità |
-| Caricamento ZIP 1.5.0 estratto | PASS |
+| Caricamento ZIP 2.0.0 estratto | PASS |

@@ -43,7 +43,7 @@ test.describe('Manifest di produzione e fallback senza activeTab', () => {
     };
     // Solo l'iniezione del content script viene estesa alle fixture locali:
     // i permessi e gli host_permissions restano quelli di produzione.
-    expect(manifest.permissions).toEqual(['storage', 'activeTab', 'clipboardWrite']);
+    expect(manifest.permissions).toEqual(['storage', 'activeTab', 'clipboardWrite', 'scripting']);
     expect(manifest.host_permissions).toEqual(['https://chatgpt.com/*']);
     manifest.content_scripts[0]!.matches = ['http://127.0.0.1/*'];
     await writeFile(manifestPath, JSON.stringify(manifest, null, 2));

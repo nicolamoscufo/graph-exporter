@@ -4,6 +4,7 @@ import {
   hasSubstantialSize,
   isChartHint,
   isChartLikeIframe,
+  isDecorativeLabel,
   isDecorativeName,
   isMermaidSvg,
   SIZE_RULES,
@@ -62,6 +63,12 @@ describe('euristiche su nomi e attributi', () => {
     // Un nome che contiene un token decorativo viene escluso prudentemente.
     expect(isDecorativeName('logo-cloud-chart')).toBe(true);
     expect(isDecorativeName('avatar-chart')).toBe(true);
+    // Le etichette leggibili usano un sottoinsieme ristretto di token.
+    expect(isDecorativeLabel('More sales 2026')).toBe(false);
+    expect(isDecorativeLabel('Check composition')).toBe(false);
+    expect(isDecorativeLabel('Avatar utente')).toBe(true);
+    expect(isDecorativeLabel('Logo aziendale')).toBe(true);
+    expect(isDecorativeLabel('Icona')).toBe(true);
   });
 
   it('riconosce indizi di contenitori di grafici', () => {

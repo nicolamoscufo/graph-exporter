@@ -97,11 +97,17 @@ test.describe('Cattura a riquadri di elementi più grandi della viewport', () =>
     // fixed/sticky) viene nascosta dinamicamente: la banda 6 resta blu.
     expect(isNearColor(pixelAt(image, 420 * 2, 670 * 2), [59, 130, 246, 255], 10)).toBe(true);
     expect(isNearColor(pixelAt(image, 420 * 2, 684 * 2), [59, 130, 246, 255], 10)).toBe(true);
+    // L'overlay assoluto con pointer-events:none (y CSS 560..580) non copre
+    // la banda 5 ciano: viene rilevato abilitando temporaneamente il puntatore.
+    expect(isNearColor(pixelAt(image, 420 * 2, 570 * 2), [6, 182, 212, 255], 10)).toBe(true);
+    expect(isNearColor(pixelAt(image, 420 * 2, 570 * 2), [168, 85, 247, 255], 10)).toBe(false);
 
     // Header, composer e overlay assoluto vengono ripristinati dopo la cattura.
     expect(await page.evaluate(() => getComputedStyle(document.getElementById('mock-header')!).opacity)).toBe('1');
     expect(await page.evaluate(() => getComputedStyle(document.getElementById('mock-composer')!).opacity)).toBe('1');
     expect(await page.evaluate(() => getComputedStyle(document.getElementById('absolute-overlay')!).opacity)).toBe('1');
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById('none-overlay')!).pointerEvents)).toBe('none');
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById('none-overlay')!).opacity)).toBe('1');
     await expect(page.locator('[data-cge-toast="success"]').last()).toContainText('PNG scaricato');
     await page.close();
   });

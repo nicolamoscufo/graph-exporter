@@ -89,6 +89,30 @@ export function isDecorativeName(value: string | null | undefined): boolean {
   return tokenizeName(value).some((token) => DECORATIVE_TOKENS.has(token));
 }
 
+/**
+ * Token decorativi per etichette leggibili (aria-label, alt, title, name):
+ * sottoinsieme ristretto, perché parole come "more", "check", "copy" o "edit"
+ * sono frequenti nei titoli dei grafici e non indicano un'icona.
+ */
+const DECORATIVE_LABEL_TOKENS = new Set([
+  'icon',
+  'icons',
+  'icona',
+  'icone',
+  'logo',
+  'logos',
+  'avatar',
+  'avatars',
+  'emoji',
+  'emojis',
+  'brand',
+  'favicon',
+]);
+
+export function isDecorativeLabel(value: string | null | undefined): boolean {
+  return tokenizeName(value).some((token) => DECORATIVE_LABEL_TOKENS.has(token));
+}
+
 const CHART_TOKENS = new Set([
   'chart',
   'charts',

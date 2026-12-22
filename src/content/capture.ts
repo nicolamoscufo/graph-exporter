@@ -8,7 +8,13 @@ import {
   type ViewportMappingMetrics,
 } from '../shared/geometry';
 import type { Box } from '../shared/types';
-import { buildUpscaleNotice, loadScreenshot, requestVisibleCapture, type CaptureOverlayHooks } from './capture-core';
+import {
+  buildUpscaleNotice,
+  loadScreenshot,
+  pauseAnimationsForCapture,
+  requestVisibleCapture,
+  type CaptureOverlayHooks,
+} from './capture-core';
 import { checkComposedVisibility, getComposedRect, scrollIntoViewInstant, waitFrames } from './dom';
 import { ExportError } from './errors';
 import { resampleScreenshotCrop } from './resample';
@@ -110,11 +116,13 @@ export async function captureViewportRectToPng(rect: Box, options: CaptureOption
   };
 
   options.hideOverlay();
+  const resumeAnimations = pauseAnimationsForCapture();
   let dataUrl: string;
   try {
     await waitFrames(2);
     dataUrl = await requestVisibleCapture();
   } finally {
+    resumeAnimations();
     options.showOverlay();
   }
   return cropScreenshotToPng(dataUrl, rect, options.scale, {

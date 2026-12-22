@@ -27,4 +27,4 @@ export function isRuntimeRequest(value: unknown): value is RuntimeRequest {
   );
 }
 
-export const EXTENSION_VERSION = '1.5.0';
+export const EXTENSION_VERSION = '2.0.0';

@@ -57,7 +57,7 @@ test.describe('Popup impostazioni', () => {
     await expect(popup.locator('#transparentBackground')).not.toBeChecked();
     await expect(popup.locator('#autoDetect')).toBeChecked();
     await expect(popup.locator('#scale-value')).toHaveText('2x');
-    await expect(popup.locator('#version')).toHaveText('v1.5.0');
+    await expect(popup.locator('#version')).toHaveText('v2.0.0');
     // La scheda attiva è la pagina del popup stesso: nessun content script.
     await expect(popup.locator('#manualButton')).toBeDisabled();
     await expect(popup.locator('#status')).toContainText('Apri chatgpt.com');
@@ -77,9 +77,10 @@ test.describe('Popup impostazioni', () => {
     await expect(toolbarButton(page, 'download-svg')).toHaveClass(/cge-btn-primary/);
     await expect(toolbarButton(page, 'download-png')).toHaveClass(/cge-btn-secondary/);
     const order = await page
-      .locator('[data-cge-toolbar] button[data-cge-action]')
+      .locator('[data-cge-toolbar] button[data-cge-action]:not([data-cge-scope])')
       .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-cge-action')));
     expect(order).toEqual(['copy-png', 'download-svg', 'download-png']);
+    await expect(page.locator('[data-cge-scope]')).toBeHidden();
     // Il tasto primario della toolbar è ora il download SVG.
     await toolbarButton(page, 'download-svg').focus();
     await page.keyboard.press('Escape');
@@ -147,6 +148,29 @@ test.describe('Popup impostazioni', () => {
     await expect(fixture.locator('[data-cge-manual]')).toHaveAttribute('data-mode', 'element');
     await fixture.keyboard.press('Escape');
     await expect(fixture.locator('[data-cge-manual-hud]')).toBeHidden();
+    if (!popup.isClosed()) await popup.close();
+    await fixture.close();
+  });
+
+  test('pagina web non ChatGPT: il popup inietta il content script al volo e abilita rilevamento e selezione', async () => {
+    const fixture = await session.context.newPage();
+    // localhost non è tra i match del content script della variante di test
+    // (solo 127.0.0.1): l'iniezione deve avvenire tramite chrome.scripting.
+    await fixture.goto('http://localhost:4173/html-chart.html');
+    await expect(fixture.locator('#cge-root')).toHaveCount(0);
+
+    const popup = await session.context.newPage();
+    await popup.setViewportSize({ width: 352, height: 600 });
+    await popup.goto(`chrome-extension://${session.extensionId}/popup.html`);
+    await fixture.bringToFront();
+    await popup.reload({ waitUntil: 'domcontentloaded' });
+    await expect(popup.locator('#manualButton')).toBeEnabled({ timeout: 8000 });
+    await expect(popup.locator('#status')).toContainText('Pronto sulla scheda attiva');
+    await expect(popup.locator('#status')).toContainText('1 grafico rilevato');
+
+    await fixture.bringToFront();
+    await expect(fixture.locator('#cge-root')).toHaveCount(1);
+    await expect(fixture.locator('#html-chart')).toHaveAttribute('data-cge-candidate', 'html');
     if (!popup.isClosed()) await popup.close();
     await fixture.close();
   });

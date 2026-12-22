@@ -71,6 +71,16 @@
         font: 700 13px Arial, sans-serif;
         pointer-events: auto;
       }
+      .none-overlay {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 120px;
+        z-index: 69;
+        height: 20px;
+        background: #a855f7;
+        pointer-events: none;
+      }
       .mock-composer {
         position: fixed;
         left: 0;
@@ -148,6 +158,7 @@
       </main>
       <footer class="mock-composer" id="mock-composer">Composer fisso — non deve essere catturato</footer>
       <div class="absolute-overlay" id="absolute-overlay">Overlay assoluto — non deve essere catturato</div>
+      <div class="none-overlay" id="none-overlay" aria-hidden="true"></div>
     </div>
   </body>
 </html>

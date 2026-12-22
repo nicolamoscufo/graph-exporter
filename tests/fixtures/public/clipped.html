@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture elemento tagliato da overflow hidden</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+    <style>
+      .clip-parent {
+        width: 420px;
+        height: 130px;
+        overflow: hidden;
+        border-radius: 12px;
+        background: #e2e8f0;
+      }
+      .clip-parent .chart-container {
+        border-radius: 0;
+      }
+    </style>
+  </head>
+  <body class="theme-light">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Elemento tagliato da overflow:hidden</h1>
+        <span class="page-note">Non deve essere catturato tagliato: atteso errore leggibile</span>
+      </header>
+      <div class="chat">
+        <div class="message message--plain" data-message-author-role="assistant">
+          <div class="clip-parent" id="clip-parent">
+            <div class="chart-container" id="clipped-chart" aria-label="Grafico tagliato">
+              <div class="chart-head">
+                <h3 class="chart-heading">Grafico tagliato</h3>
+                <span class="chart-kicker">overflow hidden</span>
+              </div>
+              <div class="html-bars">
+                <div class="html-bar html-bar--one"><span>42</span></div>
+                <div class="html-bar html-bar--two"><span>68</span></div>
+                <div class="html-bar html-bar--three"><span>88</span></div>
+              </div>
+              <div class="html-legend">
+                <span><i style="background: #ef4444"></i>Q1</span>
+                <span><i style="background: #3b82f6"></i>Q2</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

@@ -22,7 +22,7 @@ servizi dell'estensione, nessuna telemetria, nessun codice remoto.
 | HTML / iframe / immagini | Layout, ombre, bordi, filtri e contenuti compositi non sono serializzabili in modo affidabile. | `captureVisibleTab` dal service worker + ritaglio in coordinate bitmap mappate da `innerWidth/innerHeight` a dimensione reale dello screenshot (copre DPR e zoom). |
 | Fuori viewport / elementi oversize | `captureVisibleTab` cattura solo la viewport. | Scorrimento automatico (`scrollIntoView` istantaneo) per elementi che stanno nella viewport; per elementi più grandi (in altezza, larghezza o entrambe), inclusi iframe alti e contenuti in iframe same-origin più piccoli del grafico, cattura a riquadri con stitching (`stitched-capture.ts`): griglia con sovrapposizione, scroll della catena di contenitori/finestre/frame, occultamento temporaneo di header/composer fissi o sticky estranei e ripristino nel `finally`. Se un riquadro non è rivelabile o l'output supera i limiti del canvas: errore leggibile, nessun file parziale. |
 | Iframe | Gli iframe same-origin sono accessibili; quelli cross-origin sono opachi. | Scansione ricorsiva dei documenti same-origin con coordinate composte; per iframe cross-origin con titolo/attributi da grafico si offre solo cattura dell'area visibile con limitazione segnalata. |
-| Permessi | `captureVisibleTab` richiede `<all_urls>` oppure `activeTab`. | Manifest di produzione minimale: `storage`, `activeTab`, `clipboardWrite`, host `https://chatgpt.com/*`. L'apertura del popup (gesto utente) concede `activeTab`; se la cattura non è autorizzata viene mostrato un messaggio con l'azione da compiere. I test E2E usano una variante del manifest con `<all_urls>` e content script su `127.0.0.1`, perché l'automazione headless non può cliccare l'icona del browser; il manifest di produzione e il fallback senza `activeTab` sono verificati in `production-permission.spec.ts`. |
+| Permessi | `captureVisibleTab` richiede `<all_urls>` oppure `activeTab`. | Manifest di produzione minimale: `storage`, `activeTab`, `clipboardWrite`, `scripting`, host `https://chatgpt.com/*` (nessun `<all_urls>`). L'apertura del popup (gesto utente) concede `activeTab`, usato anche per iniettare `content.js` su richiesta in pagine `http/https` diverse da ChatGPT; se la cattura non è autorizzata viene mostrato un messaggio con l'azione da compiere. I test E2E usano una variante del manifest con `<all_urls>` e content script su `127.0.0.1`, perché l'automazione headless non può cliccare l'icona del browser; il manifest di produzione e il fallback senza `activeTab` sono verificati in `production-permission.spec.ts`. |
 
 ## Moduli
 
@@ -131,3 +131,7 @@ una griglia di `document.elementsFromPoint` sul riquadro rileva overlay dinamici
   stitching, selezione wrapper con rilevamento prosa esterna, pulizia SVG,
   guardia busy, refresh iframe manuale, persist serializzato, observer pruning;
   release 1.5.0. Dettagli in `docs/AUDIT.md`.
+- **M11** – Roadmap audit applicata: selettore area (Solo grafico/Card/Contenitore),
+  iniezione `content.js` su richiesta via `activeTab` + `scripting`, clipping
+  antenati overflow, pausa animazioni, sanitizzazione SVG estesa, opacity
+  cumulativa, ID overlay protetto, stato live popup; release 2.0.0.

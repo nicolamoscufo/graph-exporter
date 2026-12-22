@@ -190,6 +190,13 @@ button {
 @keyframes cge-spin {
   to { transform: rotate(360deg); }
 }
+@media (max-width: 620px) {
+  .cge-toolbar {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 3px;
+  }
+}
 @media (max-width: 380px) {
   .cge-toolbar button {
     padding: 0 7px;

@@ -4,12 +4,12 @@ import type { Box, Settings } from '../shared/types';
 import { normalizeSettings, loadSettings } from '../shared/settings';
 import { EXTENSION_VERSION, isRuntimeRequest, type RuntimeResponse } from '../shared/messages';
 import { detectCandidates } from './detection';
-import { collectOpenShadowRootsDeep } from './dom';
+import { collectOpenShadowRootsDeep, isOverlayHost } from './dom';
 import { ExportError, readableError } from './errors';
 import { executeExport, type ExportOutcome } from './exporter';
 import { ManualSelection, type ManualPick } from './manual';
 import { Overlay, type ToolbarAction, type ToolbarReason } from './overlay';
-import type { CandidateRecord, RawCandidate } from './types';
+import { getCurrentScopeIndex, getEffectiveCandidate, getScopeChoices, type CandidateRecord, type RawCandidate } from './types';
 
 const OBSERVER_ATTRIBUTE_FILTER = [
   'class',
@@ -52,6 +52,7 @@ export class GraphExporterController {
   private scanMaxTimer: number | null = null;
   private positionRaf: number | null = null;
   private heartbeatTimer: number | null = null;
+  private heartbeatCount = 0;
   private readonly observers = new Map<Node, MutationObserver>();
   private readonly observedRoots = new WeakSet<Node>();
   private readonly suppressedFocus = new WeakSet<Element>();
@@ -67,6 +68,7 @@ export class GraphExporterController {
       onManualModeSelect: (mode) => this.manual.setMode(mode),
       onManualCancel: () => this.cancelManualSelection(),
       onToolbarDismiss: () => this.handleToolbarDismiss(),
+      onScopeCycle: () => this.cycleScope(),
     });
     this.manual = new ManualSelection(this.overlay, {
       onPick: (pick) => {
@@ -138,8 +140,9 @@ export class GraphExporterController {
       return false;
     }
     if (message.type === 'CGE_START_MANUAL') {
-      this.startManualSelection();
-      sendResponse({ ok: true, version: EXTENSION_VERSION });
+      const started = this.startManualSelection();
+      if (started) sendResponse({ ok: true, version: EXTENSION_VERSION });
+      else sendResponse({ ok: false, error: 'Esportazione in corso: attendi e riprova.', version: EXTENSION_VERSION } as RuntimeResponse);
       return false;
     }
     if (message.type === 'CGE_GET_STATUS') {
@@ -224,7 +227,7 @@ export class GraphExporterController {
     this.pruneDetachedObservers();
     let added = 0;
     for (const shadowRoot of collectOpenShadowRootsDeep(document)) {
-      if (shadowRoot.host.id === 'cge-root') continue;
+      if (isOverlayHost(shadowRoot.host)) continue;
       if (this.observeRoot(shadowRoot)) added += 1;
     }
     return added;
@@ -273,13 +276,18 @@ export class GraphExporterController {
 
   private heartbeat(): void {
     if (this.destroyed) return;
+    this.heartbeatCount += 1;
     if (location.href !== this.lastUrl) this.handleUrlChange();
     const docElement = document.documentElement;
     if (docElement && !this.observedRoots.has(docElement)) {
       this.observeRoot(docElement);
       this.scheduleScan();
     }
-    if (this.settings.autoDetect) {
+    this.pruneDetachedObservers();
+    // La ricerca di shadow root tardive (attachShadow non genera mutazioni)
+    // percorre tutto il DOM: la eseguiamo ogni due battiti per ridurre il costo
+    // a pagina inattiva, mantenendo un tempo di rilevamento di ~1,8 s.
+    if (this.settings.autoDetect && this.heartbeatCount % 2 === 0) {
       const added = this.observeShadowRootsDeep();
       if (added > 0) this.scheduleScan(60);
     }
@@ -353,6 +361,16 @@ export class GraphExporterController {
           existing.limitationDetail = raw.limitationDetail;
           changed = true;
         }
+        const scopeSignature = (value: RawCandidate | CandidateRecord): string =>
+          `${value.scopeRole ?? ''}:${(value.scopeOptions ?? [])
+            .map((option) => `${option.role}:${option.kind}:${option.label}`)
+            .join('|')}`;
+        if (scopeSignature(existing) !== scopeSignature(raw)) {
+          existing.scopeRole = raw.scopeRole;
+          existing.scopeOptions = raw.scopeOptions;
+          existing.scopeIndex = 0;
+          changed = true;
+        }
         if (changed) {
           element.setAttribute('data-cge-candidate', existing.kind);
           if (this.overlay.getActiveRecord() === existing) {
@@ -376,6 +394,11 @@ export class GraphExporterController {
       if (raw.variant) record.variant = raw.variant;
       if (raw.limitation) record.limitation = raw.limitation;
       if (raw.limitationDetail) record.limitationDetail = raw.limitationDetail;
+      if (raw.scopeRole) record.scopeRole = raw.scopeRole;
+      if (raw.scopeOptions && raw.scopeOptions.length > 0) {
+        record.scopeOptions = raw.scopeOptions;
+        record.scopeIndex = 0;
+      }
       this.autoRecords.set(element, record);
       this.addFocusAffordance(element, record);
       this.bindCandidate(record);
@@ -470,8 +493,9 @@ export class GraphExporterController {
   }
 
   private isRecordUsable(record: CandidateRecord): boolean {
-    if (record.areaRect) return true;
-    return !!record.element && record.element.isConnected;
+    const effective = getEffectiveCandidate(record);
+    if (effective.areaRect) return true;
+    return !!effective.element && effective.element.isConnected;
   }
 
   private handleCandidateEnter(record: CandidateRecord): void {
@@ -545,13 +569,14 @@ export class GraphExporterController {
   }
 
   private getRecordVisibleRect(record: CandidateRecord): Box | null {
-    if (record.areaRect) {
+    const effective = getEffectiveCandidate(record);
+    if (effective.areaRect) {
       const viewportWidth = window.innerWidth;
       const viewportHeight = window.innerHeight;
-      return intersectBoxes(record.areaRect, boxFromEdges(0, 0, viewportWidth, viewportHeight));
+      return intersectBoxes(effective.areaRect, boxFromEdges(0, 0, viewportWidth, viewportHeight));
     }
-    if (!record.element || !record.element.isConnected) return null;
-    return getVisibleComposedRect(record.element);
+    if (!effective.element || !effective.element.isConnected) return null;
+    return getVisibleComposedRect(effective.element);
   }
 
   private syncToolbarPosition(): void {
@@ -763,11 +788,11 @@ export class GraphExporterController {
   // Selezione manuale
   // -------------------------------------------------------------------------
 
-  startManualSelection(): void {
-    if (this.destroyed) return;
+  startManualSelection(): boolean {
+    if (this.destroyed) return false;
     if (this.overlay.isBusy()) {
       this.overlay.toast('Attendi il completamento dell’esportazione in corso.', 'info');
-      return;
+      return false;
     }
     this.cancelHideTimer();
     if (this.manualRecord) this.dismissManualRecord();
@@ -775,6 +800,7 @@ export class GraphExporterController {
     this.hoveredRecord = null;
     this.keyboardRecord = null;
     this.manual.start('element');
+    return true;
   }
 
   private cancelManualSelection(): void {
@@ -891,15 +917,33 @@ export class GraphExporterController {
   // Azioni di esportazione
   // -------------------------------------------------------------------------
 
+  private cycleScope(): void {
+    const record = this.overlay.getActiveRecord();
+    if (!record || this.overlay.isBusy() || this.manual.isActive() || this.manualRecord) return;
+    const choices = getScopeChoices(record);
+    if (choices.length <= 1) return;
+    const nextIndex = (getCurrentScopeIndex(record) + 1) % choices.length;
+    record.scopeIndex = nextIndex;
+    this.overlay.updateSettings(this.settings);
+    this.syncToolbarPosition();
+    const choice = choices[nextIndex]!;
+    this.overlay.toast(
+      `Area selezionata: ${choice.roleLabel}${choice.label ? ` — ${choice.label}` : ''}.`,
+      'info',
+      2600,
+    );
+  }
+
   private async handleAction(action: ToolbarAction): Promise<void> {
     const record = this.overlay.getActiveRecord();
     if (!record || this.overlay.isBusy()) return;
-    if (action === 'download-svg' && !record.vector) return;
+    const effective = getEffectiveCandidate(record);
+    if (action === 'download-svg' && !effective.vector) return;
 
     this.cancelHideTimer();
     this.overlay.setBusy(true, action);
     try {
-      const outcome: ExportOutcome = await executeExport(record, action, this.settings, this.overlay, new Date());
+      const outcome: ExportOutcome = await executeExport(effective, action, this.settings, this.overlay, new Date());
       this.announceSuccess(outcome, action);
       if (outcome.notice) this.overlay.toast(outcome.notice, 'info', 7000);
     } catch (error) {
@@ -951,9 +995,10 @@ export class GraphExporterController {
 async function boot(): Promise<void> {
   const guard = globalThis as typeof globalThis & { __cgeController?: GraphExporterController };
   if (guard.__cgeController) return;
-  if (document.getElementById('cge-root')) {
+  const existingRoot = document.getElementById('cge-root');
+  if (existingRoot && existingRoot.hasAttribute('data-cge-root')) {
     // Un'istanza precedente (es. estensione ricaricata) ha lasciato l'host.
-    document.getElementById('cge-root')?.remove();
+    existingRoot.remove();
   }
   const settings = await loadSettings();
   const controller = new GraphExporterController(settings);

@@ -2,7 +2,7 @@ import { clamp } from '../shared/geometry';
 import type { Box, Settings } from '../shared/types';
 import { OVERLAY_ID } from './dom';
 import { OVERLAY_STYLES } from './styles';
-import type { CandidateRecord } from './types';
+import { getCurrentScopeIndex, getEffectiveCandidate, getScopeChoices, type CandidateRecord } from './types';
 
 export type ToolbarAction = 'copy-png' | 'download-png' | 'download-svg';
 export type ManualMode = 'element' | 'area';
@@ -14,10 +14,12 @@ export interface OverlayCallbacks {
   onManualModeSelect: (mode: ManualMode) => void;
   onManualCancel: () => void;
   onToolbarDismiss: () => void;
+  onScopeCycle: () => void;
 }
 
 const ICON_COPY = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.7"/><path d="M3.5 10.5h-1a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v1"/></svg>`;
 const ICON_DOWNLOAD = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2v7.3"/><path d="m5 6.8 3 3 3-3"/><path d="M2.7 11.1v1.4a1 1 0 0 0 1 1h8.6a1 1 0 0 0 1-1v-1.4"/></svg>`;
+const ICON_SCOPE = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5"/><rect x="5.2" y="5.2" width="5.6" height="5.6" rx="1.2"/></svg>`;
 
 const TOOLBAR_HTML = `
   <div class="cge-focus-box" data-cge-focus-box hidden></div>
@@ -30,6 +32,9 @@ const TOOLBAR_HTML = `
     </button>
     <button type="button" data-cge-action="download-svg" class="cge-btn-secondary" title="Scarica SVG" hidden>
       <span class="cge-btn-icon">${ICON_DOWNLOAD}</span><span class="cge-btn-label">Scarica SVG</span>
+    </button>
+    <button type="button" data-cge-action="scope" data-cge-scope class="cge-btn-secondary" title="Cambia area" hidden>
+      <span class="cge-btn-icon">${ICON_SCOPE}</span><span class="cge-btn-label" data-cge-scope-label>Area</span>
     </button>
     <span class="cge-limit" data-cge-limit hidden>
       <span class="cge-limit-mark" aria-hidden="true">!</span>
@@ -65,6 +70,8 @@ export class Overlay {
   readonly buttons: Record<ToolbarAction, HTMLButtonElement>;
   readonly limitNote: HTMLSpanElement;
   readonly limitText: HTMLSpanElement;
+  readonly scopeButton: HTMLButtonElement;
+  readonly scopeButtonLabel: HTMLSpanElement;
   readonly focusBox: HTMLDivElement;
   readonly manualLayer: HTMLDivElement;
   readonly pickBox: HTMLDivElement;
@@ -92,7 +99,7 @@ export class Overlay {
     this.callbacks = callbacks;
 
     const existing = doc.getElementById(OVERLAY_ID);
-    if (existing) existing.remove();
+    if (existing && existing.hasAttribute('data-cge-root')) existing.remove();
 
     this.host = doc.createElement('div');
     this.host.id = OVERLAY_ID;
@@ -116,9 +123,17 @@ export class Overlay {
     setImportantStyle(this.host, 'filter', 'none');
 
     this.shadow = this.host.attachShadow({ mode: 'open' });
-    const style = doc.createElement('style');
-    style.textContent = OVERLAY_STYLES;
-    this.shadow.appendChild(style);
+    // Constructable stylesheet: funziona anche su pagine con CSP severa sugli
+    // stili inline; fallback a <style> se non supportato.
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(OVERLAY_STYLES);
+      this.shadow.adoptedStyleSheets = [sheet];
+    } catch {
+      const style = doc.createElement('style');
+      style.textContent = OVERLAY_STYLES;
+      this.shadow.appendChild(style);
+    }
 
     const layer = doc.createElement('div');
     layer.className = 'cge-layer';
@@ -133,6 +148,8 @@ export class Overlay {
     };
     this.limitNote = this.query<HTMLSpanElement>('[data-cge-limit]');
     this.limitText = this.query<HTMLSpanElement>('[data-cge-limit-text]');
+    this.scopeButton = this.query<HTMLButtonElement>('[data-cge-scope]');
+    this.scopeButtonLabel = this.query<HTMLSpanElement>('[data-cge-scope-label]');
     this.focusBox = this.query<HTMLDivElement>('[data-cge-focus-box]');
     this.manualLayer = this.query<HTMLDivElement>('[data-cge-manual]');
     this.pickBox = this.query<HTMLDivElement>('[data-cge-pick-box]');
@@ -168,6 +185,13 @@ export class Overlay {
         this.callbacks.onAction(action);
       });
     }
+
+    this.scopeButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (this.busy) return;
+      this.callbacks.onScopeCycle();
+    });
 
     for (const eventName of ['pointerdown', 'mousedown', 'click', 'dblclick'] as const) {
       this.toolbar.addEventListener(eventName, (event) => {
@@ -223,13 +247,12 @@ export class Overlay {
   }
 
   visibleActionButtons(): HTMLButtonElement[] {
-    return (Object.keys(this.buttons) as ToolbarAction[])
-      .map((action) => this.buttons[action])
-      .filter((button) => !button.hidden);
+    return Array.from(this.toolbar.querySelectorAll<HTMLButtonElement>('button')).filter((button) => !button.hidden);
   }
 
   primaryAction(): ToolbarAction {
-    if (this.currentSettings.defaultFormat === 'svg' && this.activeRecord?.vector) return 'download-svg';
+    const effective = this.activeRecord ? getEffectiveCandidate(this.activeRecord) : null;
+    if (this.currentSettings.defaultFormat === 'svg' && effective?.vector) return 'download-svg';
     return 'download-png';
   }
 
@@ -293,22 +316,25 @@ export class Overlay {
   private renderToolbar(): void {
     const record = this.activeRecord;
     if (!record) return;
+    const effective = getEffectiveCandidate(record);
     const scale = this.currentSettings.scale;
-    const vector = record.vector;
+    const vector = effective.vector;
 
     this.buttons['download-svg'].hidden = !vector;
     const primary = this.primaryAction();
     const desiredOrder: ToolbarAction[] = vector
       ? ['copy-png', primary, primary === 'download-svg' ? 'download-png' : 'download-svg']
       : ['copy-png', 'download-png'];
-    const currentOrder = Array.from(this.toolbar.querySelectorAll<HTMLButtonElement>('button[data-cge-action]')).map(
-      (button) => button.dataset.cgeAction,
-    );
+    const currentOrder = Array.from(
+      this.toolbar.querySelectorAll<HTMLButtonElement>('button[data-cge-action]:not([data-cge-scope])'),
+    ).map((button) => button.dataset.cgeAction);
     if (currentOrder.join(',') !== desiredOrder.join(',')) {
       for (const action of desiredOrder) {
         this.toolbar.insertBefore(this.buttons[action], this.limitNote);
       }
     }
+    // Il pulsante dell'area sta dopo i pulsanti di esportazione e prima della nota.
+    this.toolbar.insertBefore(this.scopeButton, this.limitNote);
 
     for (const action of Object.keys(this.buttons) as ToolbarAction[]) {
       const button = this.buttons[action];
@@ -320,21 +346,42 @@ export class Overlay {
     this.buttons['copy-png'].title = `Copia PNG ${scale}x negli appunti (immagine)`;
     this.buttons['download-png'].title = `Scarica PNG ${scale}x`;
     this.buttons['download-svg'].title =
-      record.kind === 'svg'
+      effective.kind === 'svg'
         ? 'Scarica SVG vettoriale (stili incorporati)'
         : 'Scarica SVG del grafico interno (senza contenitore HTML)';
-    this.toolbar.setAttribute('aria-label', `Esporta ${record.label || 'visualizzazione'}`);
+    this.toolbar.setAttribute('aria-label', `Esporta ${effective.label || 'visualizzazione'}`);
 
-    const showLimit = record.limitation === 'cross-origin';
+    const choices = getScopeChoices(record);
+    const showScope = choices.length > 1;
+    this.scopeButton.hidden = !showScope;
+    if (showScope) {
+      const currentIndex = getCurrentScopeIndex(record);
+      const currentChoice = choices[currentIndex]!;
+      const nextChoice = choices[(currentIndex + 1) % choices.length]!;
+      this.scopeButtonLabel.textContent = nextChoice.roleLabel;
+      this.scopeButton.title = `Cambia area: ora ${currentChoice.roleLabel}${currentChoice.label ? ` (${currentChoice.label})` : ''} → ${nextChoice.roleLabel}${nextChoice.label ? ` (${nextChoice.label})` : ''}`;
+      this.scopeButton.dataset.cgeScopeCurrent = currentChoice.role;
+      this.scopeButton.dataset.cgeScopeNext = nextChoice.role;
+      this.scopeButton.setAttribute(
+        'aria-label',
+        `Cambia area di esportazione. Ora: ${currentChoice.roleLabel}. Passa a: ${nextChoice.roleLabel}.`,
+      );
+    } else {
+      delete this.scopeButton.dataset.cgeScopeCurrent;
+      delete this.scopeButton.dataset.cgeScopeNext;
+      this.scopeButton.removeAttribute('aria-label');
+    }
+
+    const showLimit = effective.limitation === 'cross-origin';
     this.limitNote.hidden = !showLimit;
     if (showLimit) {
       this.limitText.textContent = 'Solo area visibile';
       this.limitNote.title =
-        record.limitationDetail ??
+        effective.limitationDetail ??
         'Iframe cross-origin: è possibile esportare solo l’area visibile tramite cattura schermo.';
       this.limitNote.setAttribute(
         'aria-label',
-        record.limitationDetail ?? 'Limitazione: iframe cross-origin, solo area visibile.',
+        effective.limitationDetail ?? 'Limitazione: iframe cross-origin, solo area visibile.',
       );
     } else {
       this.limitNote.removeAttribute('title');
@@ -384,6 +431,8 @@ export class Overlay {
       if (busy) button.setAttribute('aria-disabled', 'true');
       else button.removeAttribute('aria-disabled');
     }
+    if (busy) this.scopeButton.setAttribute('aria-disabled', 'true');
+    else this.scopeButton.removeAttribute('aria-disabled');
   }
 
   focusDefaultAction(): void {

@@ -249,6 +249,36 @@ test.describe('Export SVG', () => {
     await page.close();
   });
 
+  test('sanitizzazione SVG: rimuove script, URL esterni, form, link data: e animazioni su href', async () => {
+    const page = await session.context.newPage();
+    await page.goto(`${BASE_URL}/svg-unsafe.html`);
+    await waitForExtensionMarker(page);
+    await expect(page.locator('[data-cge-candidate]')).toHaveCount(1);
+    await hoverAndShowToolbar(page, page.locator('#unsafe-svg'));
+    const download = await clickDownload(page, 'download-svg');
+    const svgText = await readFile((await download.path())!, 'utf8');
+    expect(svgText).toContain('Grafico sicuro');
+    expect(svgText).toContain('Testo sicuro');
+    expect(svgText).toContain('fill: rgb(239, 68, 68)');
+    // Contenuti attivi/esterni rimossi.
+    expect(svgText).not.toContain('@import');
+    expect(svgText).not.toContain('evil.example');
+    expect(svgText).not.toContain('javascript:');
+    expect(svgText).not.toContain('data:text/html');
+    expect(svgText).not.toMatch(/<form\b/i);
+    expect(svgText).not.toMatch(/<input\b/i);
+    expect(svgText).not.toMatch(/<button\b/i);
+    expect(svgText).not.toMatch(/<set\b/i);
+    expect(svgText).not.toContain('https://');
+    // Il riferimento <use> esterno è stato segnalato con una nota.
+    await expect(page.locator('[data-cge-toast="info"]').last()).toContainText('<use> esterni');
+    // Il file resta un SVG valido e renderizzabile.
+    const rendered = await readPng(await sharp(Buffer.from(svgText)).png().toBuffer());
+    expect([rendered.width, rendered.height]).toEqual([480, 260]);
+    expect(isNearColor(pixelAt(rendered, 85, 150), [239, 68, 68, 255], 8)).toBe(true);
+    await page.close();
+  });
+
   test('tastiera: focus sul grafico, Tab/Enter nella toolbar, Esc chiude e riporta il focus', async () => {
     const page = await session.context.newPage();
     await page.goto(`${BASE_URL}/svg-light.html`);

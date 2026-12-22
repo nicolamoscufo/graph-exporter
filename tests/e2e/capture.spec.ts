@@ -233,4 +233,29 @@ test.describe('Cattura visibile, immagini e iframe', () => {
     await expect(page.locator('[data-cge-toast="success"]').last()).toContainText('PNG scaricato');
     await page.close();
   });
+
+  test('elemento tagliato da un antenato overflow:hidden: errore leggibile, nessun PNG tagliato', async () => {
+    const page = await session.context.newPage();
+    await page.goto(`${BASE_URL}/clipped.html`);
+    await waitForExtensionMarker(page);
+    await expect(page.locator('[data-cge-candidate]')).toHaveCount(1);
+    await expect(page.locator('#clipped-chart')).toHaveAttribute('data-cge-candidate', 'html');
+
+    // Punta sulla porzione visibile del grafico.
+    const box = await page.locator('#clipped-chart').boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + 120, box!.y + 40);
+    await expect(toolbar(page)).toHaveAttribute('data-visible', 'true');
+    let downloads = 0;
+    page.on('download', () => {
+      downloads += 1;
+    });
+    await page.locator('[data-cge-action="download-png"]').click();
+    const errorToast = page.locator('[data-cge-toast="error"]').last();
+    await expect(errorToast).toContainText('Errore:', { timeout: 8000 });
+    await expect(errorToast).toContainText('non è completamente visibile');
+    await page.waitForTimeout(500);
+    expect(downloads).toBe(0);
+    await page.close();
+  });
 });
