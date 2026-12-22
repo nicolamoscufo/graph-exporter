@@ -77,6 +77,8 @@ test.describe('Cattura visibile, immagini e iframe', () => {
 
     const download = await clickDownload(page, 'download-png');
     expect(download.suggestedFilename()).toMatch(/^chatgpt-graph-grafico-html-fatturato-\d{8}-\d{6}\.png$/);
+    // A DPR 1 il PNG 2x è un ingrandimento: viene segnalato con una nota.
+    await expect(page.locator('[data-cge-toast="info"]').last()).toContainText('ingrandimento');
     const image = await readPng((await download.path())!);
     expect([image.width, image.height]).toEqual([840, 480]);
 

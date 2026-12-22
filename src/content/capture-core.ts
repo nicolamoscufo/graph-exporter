@@ -88,3 +88,19 @@ export function loadScreenshot(dataUrl: string): Promise<HTMLImageElement> {
     image.src = dataUrl;
   });
 }
+
+/**
+ * Nota leggibile quando il PNG richiesto supera i pixel nativi dello
+ * screenshot (es. schermo a DPR 1 e qualità 2x/4x): l'immagine viene
+ * ingrandita con Lanczos-3 ma non può acquisire dettaglio oltre lo schermo.
+ */
+export function buildUpscaleNotice(
+  nativeWidth: number,
+  nativeHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+  scale: number,
+): string | undefined {
+  if (targetWidth <= nativeWidth + 0.5 && targetHeight <= nativeHeight + 0.5) return undefined;
+  return `Cattura schermo nativa ${Math.max(1, Math.round(nativeWidth))}×${Math.max(1, Math.round(nativeHeight))} px: il PNG ${scale}x (${targetWidth}×${targetHeight} px) è un ingrandimento. Per la massima nitidezza usa 1x oppure l’export SVG/nativo.`;
+}

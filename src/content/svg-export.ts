@@ -241,6 +241,8 @@ export interface RasterizedPng {
   blob: Blob;
   width: number;
   height: number;
+  /** Nota facoltativa (es. cattura ingrandita oltre la risoluzione nativa). */
+  notice?: string;
 }
 
 interface ParsedViewBox {

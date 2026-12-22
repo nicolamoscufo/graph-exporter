@@ -2,7 +2,7 @@
 function e(e) {
 	if (!e || typeof e != "object") return !1;
 	let t = e.type;
-	return t === "CGE_CAPTURE_VISIBLE" || t === "CGE_START_MANUAL" || t === "CGE_PING";
+	return t === "CGE_CAPTURE_VISIBLE" || t === "CGE_START_MANUAL" || t === "CGE_PING" || t === "CGE_GET_STATUS";
 }
 // src/shared/settings.ts
 var t = Object.freeze({
@@ -70,5 +70,5 @@ async function r(e) {
 }
 chrome.runtime.onMessage.addListener((t, n, i) => n.id !== chrome.runtime.id || !e(t) ? !1 : t.type === "CGE_PING" ? (i({
 	ok: !0,
-	version: "1.3.0"
+	version: "1.4.0"
 }), !1) : t.type === "CGE_CAPTURE_VISIBLE" && (r(n).then(i), !0));

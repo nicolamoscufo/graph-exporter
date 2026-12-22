@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture iframe generico nel messaggio assistant</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+  </head>
+  <body class="theme-light">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Iframe generico nella risposta</h1>
+        <span class="page-note">Nessun titolo o classe con parole chiave da grafico</span>
+      </header>
+      <div class="chat">
+        <div class="message message--plain" data-message-author-role="assistant">
+          <iframe
+            id="generic-frame"
+            title="Contenuto incorporato"
+            src="http://127.0.0.1:4174/iframe-cross-inner.html"
+            width="480"
+            height="280"
+            style="display: block; width: 480px; height: 280px; border: 2px solid #cbd5e1; border-radius: 10px; background: #ffffff"
+          ></iframe>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

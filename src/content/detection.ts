@@ -401,6 +401,10 @@ function classifyIframe(
     dataChart: iframe.getAttribute('data-cge-chart') ?? iframe.getAttribute('data-chart'),
   });
   const label = iframe.getAttribute('title') || iframe.getAttribute('aria-label') || 'Visualizzazione in iframe';
+  // Un iframe dentro una risposta dell'assistente è quasi sempre un contenuto
+  // incorporato/visualizzazione (artifact HTML, widget, canvas): viene
+  // considerato candidato anche senza titolo o classe parlanti.
+  const insideAssistant = closestComposed(iframe, '[data-message-author-role="assistant"]') !== null;
 
   let innerDoc: Document | null = null;
   try {
@@ -415,7 +419,7 @@ function classifyIframe(
       innerCandidates = collectFromDocument(context, innerDoc, [innerDoc.documentElement], depth + 1);
     }
     if (innerCandidates.length > 0) {
-      if (hint) {
+      if (hint || insideAssistant) {
         // Verrà scartato dal filtro dei contenitori perché contiene candidati
         // più specifici; resta utile se i figli vengono rimossi.
         return {
@@ -428,7 +432,7 @@ function classifyIframe(
       }
       return null;
     }
-    if (hint) {
+    if (hint || insideAssistant) {
       return {
         element: iframe,
         kind: 'iframe',
@@ -440,9 +444,10 @@ function classifyIframe(
     return null;
   }
 
-  // Cross-origin: il documento non è accessibile. È un candidato solo se il
-  // contenitore si presenta come grafico; l'export sarà una cattura visibile.
-  if (!hint) return null;
+  // Cross-origin: il documento non è accessibile. È un candidato se il
+  // contenitore si presenta come grafico/anteprima oppure se si trova in una
+  // risposta dell'assistente; l'export sarà una cattura visibile.
+  if (!hint && !insideAssistant) return null;
   return {
     element: iframe,
     kind: 'iframe',

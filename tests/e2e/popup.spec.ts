@@ -57,7 +57,7 @@ test.describe('Popup impostazioni', () => {
     await expect(popup.locator('#transparentBackground')).not.toBeChecked();
     await expect(popup.locator('#autoDetect')).toBeChecked();
     await expect(popup.locator('#scale-value')).toHaveText('2x');
-    await expect(popup.locator('#version')).toHaveText('v1.3.0');
+    await expect(popup.locator('#version')).toHaveText('v1.4.0');
     // La scheda attiva è la pagina del popup stesso: nessun content script.
     await expect(popup.locator('#manualButton')).toBeDisabled();
     await expect(popup.locator('#status')).toContainText('Apri chatgpt.com');
@@ -131,7 +131,8 @@ test.describe('Popup impostazioni', () => {
     await popup.reload({ waitUntil: 'domcontentloaded' });
     const manualButton = popup.locator('#manualButton');
     await expect(manualButton).toBeEnabled({ timeout: 5000 });
-    await expect(popup.locator('#status')).toContainText('Pronto sulla scheda attiva.');
+    await expect(popup.locator('#status')).toContainText('Pronto sulla scheda attiva');
+    await expect(popup.locator('#status')).toContainText('nessun grafico rilevato automaticamente');
     await expect(popup.locator('#status')).toHaveClass(/ok/);
 
     // Il click invia CGE_START_MANUAL alla scheda attiva (cached) e chiude il popup.

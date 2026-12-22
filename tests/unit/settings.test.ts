@@ -98,6 +98,7 @@ describe('messaggi runtime', () => {
     expect(isRuntimeRequest({ type: 'CGE_CAPTURE_VISIBLE' })).toBe(true);
     expect(isRuntimeRequest({ type: 'CGE_START_MANUAL' })).toBe(true);
     expect(isRuntimeRequest({ type: 'CGE_PING' })).toBe(true);
+    expect(isRuntimeRequest({ type: 'CGE_GET_STATUS' })).toBe(true);
     expect(isRuntimeRequest({ type: 'ALTRO' })).toBe(false);
     expect(isRuntimeRequest(null)).toBe(false);
     expect(isRuntimeRequest('CGE_PING')).toBe(false);

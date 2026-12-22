@@ -88,19 +88,23 @@ function bindControls(): void {
     void persist({ transparentBackground: transparentToggle.checked });
   });
   autoDetectToggle.addEventListener('change', () => {
-    void persist({ autoDetect: autoDetectToggle.checked });
+    void persist({ autoDetect: autoDetectToggle.checked }).then(() => {
+      if (contentReady) void checkActiveTab();
+    });
   });
   manualButton.addEventListener('click', () => {
     void startManualSelection();
   });
 }
 
-async function pingActiveTab(tabId: number): Promise<boolean> {
+async function requestTabStatus(tabId: number): Promise<Extract<RuntimeResponse, { ok: true }> | null> {
   try {
-    const response = (await chrome.tabs.sendMessage(tabId, { type: 'CGE_PING' })) as RuntimeResponse | undefined;
-    return !!response && response.ok === true;
+    const response = (await chrome.tabs.sendMessage(tabId, { type: 'CGE_GET_STATUS' })) as
+      | RuntimeResponse
+      | undefined;
+    return response && response.ok === true ? response : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -116,11 +120,22 @@ async function checkActiveTab(): Promise<void> {
     if (!tab || tab.id === undefined) throw new Error('Nessuna scheda attiva');
     activeTabId = tab.id;
     activeTabUrl = tab.url ?? '';
-    const ready = await pingActiveTab(activeTabId);
-    if (ready) {
+    const response = await requestTabStatus(activeTabId);
+    if (response) {
       contentReady = true;
       manualButton.disabled = false;
-      setStatus('Pronto sulla scheda attiva.', 'ok');
+      const tabStatus = response.status;
+      if (tabStatus && !tabStatus.autoDetect) {
+        setStatus('Rilevamento automatico disattivato: attivalo qui sopra oppure usa la selezione manuale.');
+      } else if (tabStatus && tabStatus.candidateCount === 0) {
+        setStatus(
+          'Pronto sulla scheda attiva · nessun grafico rilevato automaticamente. Usa la selezione manuale se il grafico è visibile.',
+          'ok',
+        );
+      } else {
+        const count = tabStatus?.candidateCount ?? 0;
+        setStatus(`Pronto sulla scheda attiva · ${count} ${count === 1 ? 'grafico rilevato' : 'grafici rilevati'}.`, 'ok');
+      }
       return;
     }
     throw new Error('Content script non disponibile');
@@ -163,7 +178,7 @@ async function init(): Promise<void> {
   try {
     versionElement.textContent = `v${chrome.runtime.getManifest().version}`;
   } catch {
-    versionElement.textContent = 'v1.3.0';
+    versionElement.textContent = 'v1.4.0';
   }
   settings = await loadSettings();
   render();

@@ -142,6 +142,18 @@ export class GraphExporterController {
       sendResponse({ ok: true, version: EXTENSION_VERSION });
       return false;
     }
+    if (message.type === 'CGE_GET_STATUS') {
+      sendResponse({
+        ok: true,
+        version: EXTENSION_VERSION,
+        status: {
+          autoDetect: this.settings.autoDetect,
+          candidateCount: this.autoRecords.size + (this.manualRecord ? 1 : 0),
+          manualActive: this.manual.isActive(),
+        },
+      });
+      return false;
+    }
     return false;
   };
 

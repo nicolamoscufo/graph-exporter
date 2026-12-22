@@ -7,7 +7,7 @@ import {
   type ViewportMappingMetrics,
 } from '../shared/geometry';
 import type { Box } from '../shared/types';
-import { loadScreenshot, requestVisibleCapture, type CaptureOverlayHooks } from './capture-core';
+import { buildUpscaleNotice, loadScreenshot, requestVisibleCapture, type CaptureOverlayHooks } from './capture-core';
 import {
   collectAccessibleFrameDocuments,
   composedContains,
@@ -19,6 +19,7 @@ import {
   waitFrames,
 } from './dom';
 import { ExportError } from './errors';
+import { resampleScreenshotCrop } from './resample';
 import { canvasToPngBlob, type RasterizedPng } from './svg-export';
 
 const TILE_OVERLAP = 4;
@@ -447,6 +448,8 @@ export async function captureStitchedElementToPng(
   options.hideOverlay();
   const hiddenOverlays = hideOverlays(overlays);
   const hiddenSet = new Set<Element>(hiddenOverlays.map((item) => item.element));
+  let upscaleNotice: string | undefined;
+  let upscaleChecked = false;
   try {
     await waitFrames(2);
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
@@ -518,6 +521,17 @@ export async function captureStitchedElementToPng(
         if (crop.sw < 1 || crop.sh < 1) {
           throw new ExportError('CAPTURE_FAILED', 'Un riquadro della cattura è risultato vuoto.');
         }
+        if (!upscaleChecked) {
+          upscaleChecked = true;
+          const pixelsPerCss = image.naturalWidth / Math.max(1, mapped.width);
+          upscaleNotice = buildUpscaleNotice(
+            Math.round(width * pixelsPerCss),
+            Math.round(height * pixelsPerCss),
+            target.width,
+            target.height,
+            options.scale,
+          );
+        }
         const destX0 = col.start <= 0.01 ? 0 : Math.round(col.start * options.scale);
         const destY0 = row.start <= 0.01 ? 0 : Math.round(row.start * options.scale);
         const destX1 = col.end >= width - 0.01 ? target.width : Math.round(col.end * options.scale);
@@ -525,17 +539,19 @@ export async function captureStitchedElementToPng(
         const drawX0 = destX0 + (colIndex > 0 ? Math.round(skipStartX * options.scale) : 0);
         const drawY0 = destY0 + (rowIndex > 0 ? Math.round(skipStartY * options.scale) : 0);
         if (destX1 <= drawX0 || destY1 <= drawY0) continue;
-        context.drawImage(
-          image,
-          crop.sx,
-          crop.sy,
-          crop.sw,
-          crop.sh,
-          drawX0,
-          drawY0,
-          destX1 - drawX0,
-          destY1 - drawY0,
-        );
+        let tilePixels: ImageData;
+        try {
+          tilePixels = resampleScreenshotCrop(
+            image,
+            crop,
+            destX1 - drawX0,
+            destY1 - drawY0,
+            targetDocument,
+          );
+        } catch {
+          throw new ExportError('CAPTURE_FAILED', 'Non è stato possibile ricampionare un riquadro della cattura.');
+        }
+        context.putImageData(tilePixels, drawX0, drawY0);
       }
     }
     let blob: Blob;
@@ -544,7 +560,7 @@ export async function captureStitchedElementToPng(
     } catch {
       throw new ExportError('CAPTURE_FAILED', 'Non è stato possibile convertire la cattura in PNG.');
     }
-    return { blob, width: target.width, height: target.height };
+    return { blob, width: target.width, height: target.height, ...(upscaleNotice ? { notice: upscaleNotice } : {}) };
   } finally {
     restoreOverlays(hiddenOverlays);
     options.showOverlay();

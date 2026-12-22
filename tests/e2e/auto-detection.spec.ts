@@ -109,4 +109,24 @@ test.describe('Robustezza del rilevamento automatico', () => {
     await expect(page.locator('#cge-root')).toHaveCount(1);
     await page.close();
   });
+
+  test('iframe generico dentro una risposta dell’assistente: rilevato anche senza titolo o classe da grafico', async () => {
+    const page = await session.context.newPage();
+    await page.goto(`${BASE_URL}/iframe-generic.html`);
+    await waitForExtensionMarker(page);
+    await expect(page.frameLocator('#generic-frame').getByText('Cross-origin 2026')).toBeVisible();
+    await expect(page.locator('[data-cge-candidate]')).toHaveCount(1);
+    await expect(page.locator('#generic-frame')).toHaveAttribute('data-cge-candidate', 'iframe');
+
+    await page.locator('#generic-frame').hover({ position: { x: 4, y: 4 } });
+    await expectToolbarVisible(page);
+    await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Contenuto incorporato');
+    await expect(toolbarButton(page, 'download-svg')).toBeHidden();
+    await expect(page.locator('[data-cge-limit]')).toContainText('Solo area visibile');
+    const download = await clickDownload(page, 'download-png');
+    const image = await readPng((await download.path())!);
+    expect([image.width, image.height]).toEqual([960, 560]);
+    expect(isNearColor(pixelAt(image, 600, 400), [14, 165, 233, 255], 18)).toBe(true);
+    await page.close();
+  });
 });

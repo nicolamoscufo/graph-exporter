@@ -8,9 +8,10 @@ import {
   type ViewportMappingMetrics,
 } from '../shared/geometry';
 import type { Box } from '../shared/types';
-import { loadScreenshot, requestVisibleCapture, type CaptureOverlayHooks } from './capture-core';
+import { buildUpscaleNotice, loadScreenshot, requestVisibleCapture, type CaptureOverlayHooks } from './capture-core';
 import { checkComposedVisibility, getComposedRect, scrollIntoViewInstant, waitFrames } from './dom';
 import { ExportError } from './errors';
+import { resampleScreenshotCrop } from './resample';
 import { captureStitchedElementToPng, getRevealableViewport } from './stitched-capture';
 import { canvasToPngBlob, type RasterizedPng } from './svg-export';
 
@@ -64,16 +65,25 @@ export async function cropScreenshotToPng(
   canvas.height = target.height;
   const context = canvas.getContext('2d');
   if (!context) throw new ExportError('CAPTURE_FAILED', 'Canvas 2D non disponibile per elaborare la cattura.');
-  context.imageSmoothingEnabled = true;
-  context.imageSmoothingQuality = 'high';
-  context.drawImage(image, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, target.width, target.height);
+  let pixels: ImageData;
+  try {
+    pixels = resampleScreenshotCrop(image, crop, target.width, target.height, targetDocument);
+  } catch {
+    throw new ExportError('CAPTURE_FAILED', 'Non è stato possibile ricampionare la cattura.');
+  }
+  context.putImageData(pixels, 0, 0);
   let blob: Blob;
   try {
     blob = await canvasToPngBlob(canvas);
   } catch {
     throw new ExportError('CAPTURE_FAILED', 'Non è stato possibile convertire la cattura in PNG.');
   }
-  return { blob, width: target.width, height: target.height };
+  return {
+    blob,
+    width: target.width,
+    height: target.height,
+    notice: buildUpscaleNotice(crop.sw, crop.sh, target.width, target.height, scale),
+  };
 }
 
 /**

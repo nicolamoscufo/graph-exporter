@@ -60,11 +60,16 @@ async function captureRecordAsPng(
       throw new ExportError('NO_ELEMENT', 'L’elemento non è più presente nella pagina.');
     }
     const captured = await captureVisibleElementToPng(record.element, { scale, ...hooks });
-    raster = { blob: captured.blob, width: captured.width, height: captured.height };
+    raster = {
+      blob: captured.blob,
+      width: captured.width,
+      height: captured.height,
+      ...(captured.notice ? { notice: captured.notice } : {}),
+    };
   }
   return {
     ...raster,
-    notice: transparentRequested ? TRANSPARENT_CAPTURE_NOTICE : undefined,
+    notice: combineNotices(raster.notice, transparentRequested ? TRANSPARENT_CAPTURE_NOTICE : undefined),
     usedFallback: false,
   };
 }

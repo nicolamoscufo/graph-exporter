@@ -33,6 +33,8 @@ servizi dell'estensione, nessuna telemetria, nessun codice remoto.
 - `src/content/detection.ts`: rilevamento di SVG, Canvas, Mermaid, contenitori
   HTML, immagini e iframe; filtri su dimensioni/contesto decorativo; supporto
   shadow DOM aperto e iframe same-origin.
+- `src/content/resample.ts`: ricampionamento separabile Lanczos-3 delle catture
+  (`ImageData`), copia 1:1 quando sorgente e destinazione coincidono.
 - `src/content/svg-export.ts`: serializzazione SVG autosufficiente e
   rasterizzazione PNG.
 - `src/content/capture-core.ts`: messaggi `CGE_CAPTURE_VISIBLE`, gestione errori
@@ -83,7 +85,11 @@ una griglia di `document.elementsFromPoint` sul riquadro rileva overlay dinamici
   stata creata o si sposta tra figli dello stesso wrapper. `handleCandidateEnter`
   non ricostruisce la toolbar se è già attiva per lo stesso record.
 - Gli iframe cross-origin sono candidati anche con titoli/classe `artifact`,
-  `preview`, `anteprima`, `widget`, oltre ai token di grafico.
+  `preview`, `anteprima`, `widget`, oltre ai token di grafico; qualsiasi iframe
+  visibile dentro `[data-message-author-role="assistant"]` è candidato anche
+  senza indizi.
+- Il popup interroga il content script con `CGE_GET_STATUS` e mostra numero di
+  candidati, stato del rilevamento automatico ed eventuale assenza di grafici.
 
 ## Flusso di esportazione
 
@@ -115,3 +121,6 @@ una griglia di `document.elementsFromPoint` sul riquadro rileva overlay dinamici
 - **M8** – Rilevamento automatico più robusto: hover tramite `pointermove`,
   fallback di scansione fuori dai messaggi assistant per anteprime/artifact,
   indizi iframe `artifact`/`preview`/`anteprima`/`widget`; release 1.3.0.
+- **M9** – Ricampionamento Lanczos-3 delle catture (1:1 senza perdite, nota di
+  ingrandimento), iframe generici dentro i messaggi assistant, contatore di
+  candidati nel popup; release 1.4.0.
