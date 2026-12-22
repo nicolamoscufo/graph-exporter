@@ -730,8 +730,10 @@ export async function serializeSvgElement(
   sanitizeClone(clone, doc);
   // Rimuove gli attributi aggiunti dall'estensione per l'interazione.
   clone.removeAttribute('data-cge-candidate');
-  if (clone.getAttribute('data-cge-tabindex') === 'added') clone.removeAttribute('tabindex');
-  if (clone.hasAttribute('data-cge-tabindex')) clone.removeAttribute('data-cge-tabindex');
+  // Il tabindex aggiunto dall'estensione (o comunque non necessario in un
+  // file statico) non deve finire nell'SVG esportato.
+  clone.removeAttribute('tabindex');
+  clone.removeAttribute('data-cge-tabindex');
 
   // Dimensioni esplicite e coerenti con il layout.
   clone.setAttribute('xmlns', SVG_NS);

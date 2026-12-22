@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture wrapper annidati</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+    <style>
+      .outer-visualization {
+        width: 860px;
+        max-width: 100%;
+        padding: 18px;
+        border-radius: 20px;
+        background: #e2e8f0;
+        color: #0f172a;
+      }
+      .outer-prose {
+        margin: 0 0 14px;
+        height: 64px;
+        font: 600 14px Arial, sans-serif;
+      }
+      .wrapped-nested-card {
+        width: 560px;
+        padding: 20px;
+        border-radius: 16px;
+        background: #0b1220;
+        color: #f8fafc;
+        font-family: "Trebuchet MS", Arial, sans-serif;
+      }
+      .wrapped-nested-card h3 {
+        margin: 0 0 10px;
+        font: 700 20px Georgia, serif;
+      }
+      #nested-card-svg {
+        display: block;
+        width: 500px;
+        height: 220px;
+      }
+    </style>
+  </head>
+  <body class="theme-light">
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Wrapper annidati</h1>
+        <span class="page-note">Il wrapper esterno contiene prosa: va scelta la card interna</span>
+      </header>
+      <div class="chat">
+        <div class="message message--plain" data-message-author-role="assistant">
+          <div class="visualization outer-visualization" id="outer-vis">
+            <p class="outer-prose">Testo introduttivo che sta fuori dalla card del grafico e non deve essere esportato.</p>
+            <div class="chart-wrapper wrapped-nested-card" id="inner-card" aria-label="Card grafico annidata">
+              <h3>Grafico nella card</h3>
+              <svg id="nested-card-svg" viewBox="0 0 500 220" width="500" height="220" role="img" aria-label="Grafico annidato">
+                <rect x="24" y="110" width="92" height="88" rx="10" fill="#ef4444" />
+                <rect x="154" y="64" width="92" height="134" rx="10" fill="#3b82f6" />
+                <rect x="284" y="28" width="92" height="170" rx="10" fill="#22c55e" />
+                <circle cx="440" cy="60" r="24" fill="#8b5cf6" />
+              </svg>
+            </div>
+            <p class="outer-prose" style="margin: 14px 0 0; height: 48px">Testo finale esterno alla card.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

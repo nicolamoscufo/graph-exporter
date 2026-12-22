@@ -258,9 +258,6 @@ export class Overlay {
     if (settings) this.currentSettings = settings;
     this.activeRecord = record;
     this.activeReason = reason;
-    this.busy = false;
-    this.toolbar.removeAttribute('data-busy-action');
-    this.toolbar.setAttribute('aria-busy', 'false');
     this.renderToolbar();
     this.visible = true;
     this.toolbar.dataset.visible = 'true';

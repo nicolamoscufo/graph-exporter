@@ -359,7 +359,9 @@ export class ManualSelection {
   refreshFrames(): void {
     if (!this.active) return;
     const docs = collectAccessibleFrameDocuments(document);
-    if (docs.length === this.frameDocs.length) return;
+    const changed =
+      docs.length !== this.frameDocs.length || docs.some((doc, index) => doc !== this.frameDocs[index]);
+    if (!changed) return;
     if (this.mode === 'element') this.bindElementListeners();
   }
 

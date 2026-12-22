@@ -136,7 +136,9 @@ function isMermaidWrapper(element: Element): boolean {
  *   contiene una sola visualizzazione "core" viene preferito a quest'ultima:
  *   il PNG/copia cattura tutto il wrapper (titolo, etichette, legenda, bordi,
  *   sfondo, pulsanti), mentre l'eventuale SVG interno resta disponibile per
- *   "Scarica SVG".
+ *   "Scarica SVG". Se i wrapper sono annidati si sceglie il più esterno che
+ *   non contenga prosa fuori dal wrapper interno (di solito la card del
+ *   grafico), così non si includono paragrafi o elementi di pagina estranei.
  * - Se il wrapper contiene più visualizzazioni (es. una dashboard), non
  *   assorbe nulla: ogni grafico resta un candidato separato.
  * - I contenitori Mermaid continuano a preferire l'SVG vettoriale interno.
@@ -172,23 +174,66 @@ function selectVisualCandidates(raw: RawCandidate[]): RawCandidate[] {
     if (coreVisuals(candidate).length === 1) absorbing.add(candidate);
   }
 
-  // Tra wrapper annidati con un solo core vince il più esterno.
-  const outermostAbsorbing = new Set<RawCandidate>();
-  for (const candidate of absorbing) {
-    const hasAbsorbingAncestor = [...absorbing].some(
-      (other) => other !== candidate && composedContains(other.element, candidate.element),
+  // Tra wrapper annidati con un solo core si parte dal più esterno, ma se
+  // questo contiene prosa (paragrafi, liste, tabelle, ...) FUORI dal wrapper
+  // interno, si scende in quest'ultimo: evita di catturare testo o elementi
+  // di pagina che stanno oltre la card del grafico, mantenendo invece titolo,
+  // etichette e footer della card stessa.
+  const directAbsorbingChildren = (wrapper: RawCandidate): RawCandidate[] =>
+    [...absorbing].filter(
+      (child) =>
+        child !== wrapper &&
+        composedContains(wrapper.element, child.element) &&
+        ![...absorbing].some(
+          (middle) =>
+            middle !== wrapper &&
+            middle !== child &&
+            composedContains(wrapper.element, middle.element) &&
+            composedContains(middle.element, child.element),
+        ),
     );
-    if (!hasAbsorbingAncestor) outermostAbsorbing.add(candidate);
+
+  const PROSE_SELECTOR = 'p, article, blockquote, pre, ul, ol, dl, table';
+  const hasProseOutsideChild = (wrapper: RawCandidate, child: RawCandidate): boolean => {
+    for (const element of deepQueryAll(wrapper.element, PROSE_SELECTOR)) {
+      if (element === wrapper.element) continue;
+      if (composedContains(child.element, element)) continue;
+      if (isElementHidden(element)) continue;
+      if ((element.textContent ?? '').trim().length >= 12) return true;
+    }
+    return false;
+  };
+
+  const preferredAbsorbing = new Set<RawCandidate>();
+  const frontier: RawCandidate[] = [...absorbing].filter(
+    (candidate) =>
+      ![...absorbing].some(
+        (other) => other !== candidate && composedContains(other.element, candidate.element),
+      ),
+  );
+  const visitedAbsorbing = new Set<RawCandidate>();
+  while (frontier.length > 0) {
+    const wrapper = frontier.shift()!;
+    if (visitedAbsorbing.has(wrapper)) continue;
+    visitedAbsorbing.add(wrapper);
+    const children = directAbsorbingChildren(wrapper);
+    if (children.length === 0) {
+      preferredAbsorbing.add(wrapper);
+    } else if (children.length === 1 && !hasProseOutsideChild(wrapper, children[0]!)) {
+      preferredAbsorbing.add(wrapper);
+    } else {
+      frontier.push(...children);
+    }
   }
 
   const insideAbsorbing = (candidate: RawCandidate): boolean =>
-    [...outermostAbsorbing].some(
+    [...preferredAbsorbing].some(
       (wrapper) => wrapper !== candidate && composedContains(wrapper.element, candidate.element),
     );
 
   const selected: RawCandidate[] = [];
   for (const candidate of raw) {
-    if (outermostAbsorbing.has(candidate)) {
+    if (preferredAbsorbing.has(candidate)) {
       const core = coreVisuals(candidate)[0]!;
       const composite: RawCandidate = {
         element: candidate.element,

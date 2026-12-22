@@ -63,6 +63,9 @@ SVG, canvas, immagini, iframe) e poi sceglie i rappresentanti:
   sola visualizzazione core viene preferito a quest'ultima. Il candidato
   composito usa il wrapper come elemento da catturare per PNG/appunti e
   conserva l'eventuale SVG interno come `vectorElement` per "Scarica SVG".
+  Con wrapper annidati si parte dal più esterno ma, se contiene prosa (`p`,
+  `article`, `blockquote`, `pre`, `ul`, `ol`, `dl`, `table`) fuori dal wrapper
+  interno, si scende in quest'ultimo per non catturare contenuti estranei.
 - Un wrapper con più visualizzazioni core (dashboard) non assorbe nulla.
 - I contenitori Mermaid preferiscono l'SVG vettoriale interno.
 - I wrapper senza indizi strutturali non vengono inventati.
@@ -124,3 +127,7 @@ una griglia di `document.elementsFromPoint` sul riquadro rileva overlay dinamici
 - **M9** – Ricampionamento Lanczos-3 delle catture (1:1 senza perdite, nota di
   ingrandimento), iframe generici dentro i messaggi assistant, contatore di
   candidati nel popup; release 1.4.0.
+- **M10** – Audit completo e correzioni: `scrollTo({behavior:'instant'})` nello
+  stitching, selezione wrapper con rilevamento prosa esterna, pulizia SVG,
+  guardia busy, refresh iframe manuale, persist serializzato, observer pruning;
+  release 1.5.0. Dettagli in `docs/AUDIT.md`.

@@ -24,7 +24,7 @@ let savedTimer: number | null = null;
 let activeTabId: number | null = null;
 let activeTabUrl = '';
 let contentReady = false;
-let saving = false;
+let persistChain: Promise<void> = Promise.resolve();
 
 function setStatus(message: string, tone: 'neutral' | 'ok' | 'error' = 'neutral'): void {
   statusElement.textContent = message;
@@ -54,21 +54,19 @@ function flashSaved(): void {
   }, 1300);
 }
 
-async function persist(patch: Partial<Settings>): Promise<void> {
-  if (saving) {
-    // Le modifiche sono rare e sequenziali nell'interfaccia; accoda un giro.
-    await new Promise((resolve) => window.setTimeout(resolve, 30));
-  }
-  saving = true;
-  try {
-    settings = await saveSettings(patch);
-    render();
-    flashSaved();
-  } catch {
-    setStatus('Impossibile salvare le impostazioni. Riprova.', 'error');
-  } finally {
-    saving = false;
-  }
+function persist(patch: Partial<Settings>): Promise<void> {
+  // Serializza le scritture: modifiche rapide consecutive non devono
+  // sovrascriversi a vicenda (loadSettings + storage.set non sono atomici).
+  persistChain = persistChain.then(async () => {
+    try {
+      settings = await saveSettings(patch);
+      render();
+      flashSaved();
+    } catch {
+      setStatus('Impossibile salvare le impostazioni. Riprova.', 'error');
+    }
+  });
+  return persistChain;
 }
 
 function bindControls(): void {
@@ -178,7 +176,7 @@ async function init(): Promise<void> {
   try {
     versionElement.textContent = `v${chrome.runtime.getManifest().version}`;
   } catch {
-    versionElement.textContent = 'v1.4.0';
+    versionElement.textContent = 'v1.5.0';
   }
   settings = await loadSettings();
   render();

@@ -131,6 +131,8 @@ test.describe('Export SVG', () => {
     expect(svgText).toContain('Georgia');
     expect(svgText).not.toContain('<script');
     expect(svgText).not.toMatch(/\son[a-z]+="/i);
+    expect(svgText).not.toMatch(/\btabindex="/);
+    expect(svgText).not.toContain('data-cge-candidate');
 
     // Il file SVG è realmente renderizzabile e conserva colori/posizioni.
     let rendered = await readPng(await sharp(Buffer.from(svgText)).png().toBuffer());

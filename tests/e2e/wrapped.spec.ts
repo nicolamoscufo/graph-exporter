@@ -164,6 +164,31 @@ test.describe('Wrapper completo invece dell’elemento più interno', () => {
     await page.close();
   });
 
+  test('wrapper annidati: viene scelta la card interna, senza esportare la prosa del contenitore esterno', async () => {
+    const page = await session.context.newPage();
+    await page.goto(`${BASE_URL}/wrapped-nested.html`);
+    await waitForExtensionMarker(page);
+    await expect(page.locator('[data-cge-candidate]')).toHaveCount(1);
+    await expect(page.locator('#inner-card')).toHaveAttribute('data-cge-candidate', 'html');
+    await expect(page.locator('#outer-vis')).not.toHaveAttribute('data-cge-candidate', /.*/);
+    await expect(page.locator('#nested-card-svg')).not.toHaveAttribute('data-cge-candidate', /.*/);
+
+    const cardBox = await page.locator('#inner-card').boundingBox();
+    expect(cardBox).not.toBeNull();
+    await page.locator('#nested-card-svg').hover();
+    await expectToolbarVisible(page);
+    await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Card grafico annidata');
+    const download = await clickDownload(page, 'download-png');
+    const image = await readPng((await download.path())!);
+    // Solo la card interna (560×~280), non il contenitore esterno da 860 px con la prosa.
+    expect([image.width, image.height]).toEqual([Math.round(cardBox!.width * 2), Math.round(cardBox!.height * 2)]);
+    expect(image.width).toBeLessThan(1200);
+    expect(isNearColor(pixelAt(image, 20, 20), [11, 18, 32, 255], 6)).toBe(true);
+    // Il viola dell'SVG interno è presente; il testo della card è incluso.
+    expect(countRegion(image, 700, 60, 1000, 260, [139, 92, 246], 30)).toBeGreaterThan(100);
+    await page.close();
+  });
+
   test('selezione manuale: cliccando lo sfondo del wrapper viene esportato il wrapper intero, non l’SVG interno', async () => {
     const page = await session.context.newPage();
     await page.goto(`${BASE_URL}/wrapped-diagram.html`);

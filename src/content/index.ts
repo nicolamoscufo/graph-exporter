@@ -208,7 +208,20 @@ export class GraphExporterController {
     }
   }
 
+  private pruneDetachedObservers(): void {
+    const currentRoot = document.documentElement;
+    for (const [root, observer] of [...this.observers]) {
+      if (root === currentRoot) continue;
+      const connected = 'host' in root ? (root as ShadowRoot).host.isConnected : (root as Node).isConnected;
+      if (connected) continue;
+      observer.disconnect();
+      this.observers.delete(root);
+      this.observedRoots.delete(root);
+    }
+  }
+
   private observeShadowRootsDeep(): number {
+    this.pruneDetachedObservers();
     let added = 0;
     for (const shadowRoot of collectOpenShadowRootsDeep(document)) {
       if (shadowRoot.host.id === 'cge-root') continue;
@@ -462,6 +475,7 @@ export class GraphExporterController {
   }
 
   private handleCandidateEnter(record: CandidateRecord): void {
+    if (this.overlay.isBusy()) return;
     if (this.manual.isActive() || this.manualRecord) return;
     if (this.toolbarFocusInside) return;
     if (!this.isRecordUsable(record)) return;
@@ -478,6 +492,7 @@ export class GraphExporterController {
   }
 
   private handleCandidateFocus(record: CandidateRecord): void {
+    if (this.overlay.isBusy()) return;
     if (this.manual.isActive() || this.manualRecord) return;
     const element = record.element;
     if (!element) return;
@@ -645,10 +660,23 @@ export class GraphExporterController {
     let guard = 0;
     while (active && guard < 20) {
       guard += 1;
-      const shadow = active.shadowRoot;
-      const inner = shadow?.activeElement ?? null;
-      if (!inner) break;
-      active = inner;
+      const shadowInner = active.shadowRoot?.activeElement ?? null;
+      if (shadowInner) {
+        active = shadowInner;
+        continue;
+      }
+      if (active.localName.toLowerCase() === 'iframe') {
+        try {
+          const inner = (active as HTMLIFrameElement).contentDocument?.activeElement ?? null;
+          if (inner && inner !== active) {
+            active = inner;
+            continue;
+          }
+        } catch {
+          // iframe cross-origin
+        }
+      }
+      break;
     }
     return active;
   }

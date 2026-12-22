@@ -110,8 +110,13 @@ function collectScrollChain(element: Element): ScrollStep[] {
 
 function applyScroll(step: ScrollStep, deltaX: number, deltaY: number): void {
   if (step.kind === 'element' && step.element) {
-    if (deltaX !== 0 && step.canX) step.element.scrollLeft += deltaX;
-    if (deltaY !== 0 && step.canY) step.element.scrollTop += deltaY;
+    // scrollTo con behavior:'instant' ignora CSS scroll-behavior:smooth dei
+    // contenitori (a differenza di scrollTop/scrollLeft +=), che altrimenti
+    // farebbe fallire l'allineamento dei riquadri dopo un solo frame.
+    const element = step.element;
+    const left = step.canX ? element.scrollLeft + deltaX : element.scrollLeft;
+    const top = step.canY ? element.scrollTop + deltaY : element.scrollTop;
+    element.scrollTo({ left, top, behavior: 'instant' });
   } else if (step.window) {
     step.window.scrollBy({
       left: step.canX ? deltaX : 0,
