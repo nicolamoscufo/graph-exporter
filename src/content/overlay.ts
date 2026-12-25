@@ -11,6 +11,7 @@ export type ToolbarReason = 'hover' | 'keyboard' | 'manual';
 
 export interface OverlayCallbacks {
   onAction: (action: ToolbarAction) => void;
+  onInlineAction: (record: CandidateRecord, action: ToolbarAction) => void;
   onManualModeSelect: (mode: ManualMode) => void;
   onManualCancel: () => void;
   onToolbarDismiss: () => void;
@@ -82,7 +83,9 @@ export class Overlay {
   readonly hudModeButtons: Record<ManualMode, HTMLButtonElement>;
   readonly hudCancel: HTMLButtonElement;
   readonly toastRegion: HTMLDivElement;
+  readonly inlineLayer: HTMLDivElement;
   readonly callbacks: OverlayCallbacks;
+  private readonly inlineBars = new Map<CandidateRecord, HTMLDivElement>();
 
   private readonly doc: Document;
   private activeRecord: CandidateRecord | null = null;
@@ -163,10 +166,19 @@ export class Overlay {
     };
     this.hudCancel = this.query<HTMLButtonElement>('[data-cge-cancel]');
     this.toastRegion = this.query<HTMLDivElement>('[data-cge-toasts]');
+    this.inlineLayer = doc.createElement('div');
+    this.inlineLayer.className = 'cge-inline-layer';
+    this.inlineLayer.dataset.cgeInlineLayer = 'true';
+    layer.appendChild(this.inlineLayer);
 
     this.bindEvents();
-    (doc.documentElement ?? doc.body).appendChild(this.host);
+    this.ensureMounted();
     this.renderToolbar();
+  }
+
+  // L'idratazione della pagina può rimuovere l'host dopo il primo scan.
+  ensureMounted(): void {
+    if (!this.destroyed && !this.host.isConnected) this.doc.documentElement?.appendChild(this.host);
   }
 
   private query<T extends Element>(selector: string): T {
@@ -279,8 +291,10 @@ export class Overlay {
   /** Mostra la toolbar per un record, già posizionata dal controller. */
   showToolbar(record: CandidateRecord, reason: ToolbarReason, settings?: Settings): void {
     if (settings) this.currentSettings = settings;
+    this.restoreInlineBar(this.activeRecord);
     this.activeRecord = record;
     this.activeReason = reason;
+    this.suppressInlineBar(record);
     this.renderToolbar();
     this.visible = true;
     this.toolbar.dataset.visible = 'true';
@@ -289,6 +303,7 @@ export class Overlay {
 
   hideToolbar(): void {
     if (this.busy) return;
+    this.restoreInlineBar(this.activeRecord);
     this.visible = false;
     this.activeRecord = null;
     this.activeReason = 'hover';
@@ -300,6 +315,7 @@ export class Overlay {
   hideToolbarForced(): void {
     this.busy = false;
     this.toolbar.setAttribute('aria-busy', 'false');
+    this.restoreInlineBar(this.activeRecord);
     this.visible = false;
     this.activeRecord = null;
     this.activeReason = 'hover';
@@ -311,6 +327,7 @@ export class Overlay {
   updateSettings(settings: Settings): void {
     this.currentSettings = settings;
     this.renderToolbar();
+    for (const [record, bar] of this.inlineBars) this.renderInlineBar(record, bar);
   }
 
   private renderToolbar(): void {
@@ -409,19 +426,190 @@ export class Overlay {
     const maxTop = Math.max(margin, viewportHeight - height - margin);
     const left = clamp(anchorRight - width, margin, maxLeft);
 
-    let top = anchorTop - height - gap;
-    if (top < margin) {
-      const below = anchorBottom + gap;
-      top = below + height <= viewportHeight - margin ? below : clamp(anchorTop + gap, margin, maxTop);
+    // Preferisce i pulsanti subito sotto il grafico/immagine; usa lo spazio
+    // sopra solo quando sotto non c'è posto nella viewport.
+    const below = anchorBottom + gap;
+    let top = below;
+    let placement: 'below' | 'above' | 'inside' = 'below';
+    if (below + height > viewportHeight - margin) {
+      const above = anchorTop - height - gap;
+      if (above >= margin) {
+        top = above;
+        placement = 'above';
+      } else {
+        top = clamp(anchorTop + gap, margin, maxTop);
+        placement = 'inside';
+      }
     }
     top = clamp(top, margin, maxTop);
 
+    this.toolbar.dataset.placement = placement;
     this.toolbar.style.left = `${Math.round(left)}px`;
     this.toolbar.style.top = `${Math.round(top)}px`;
   }
 
+  // -------------------------------------------------------------------------
+  // Barre azioni persistenti sotto ogni grafico rilevato
+  // -------------------------------------------------------------------------
+
+  private suppressInlineBar(record: CandidateRecord | null): void {
+    if (!record) return;
+    const bar = this.inlineBars.get(record);
+    if (bar) bar.style.display = 'none';
+  }
+
+  private restoreInlineBar(record: CandidateRecord | null): void {
+    if (!record) return;
+    const bar = this.inlineBars.get(record);
+    if (!bar) return;
+    if (bar.dataset.cgeInlineAnchor === 'true') bar.style.display = 'flex';
+  }
+
+  private createInlineBar(record: CandidateRecord): HTMLDivElement {
+    const bar = this.doc.createElement('div');
+    bar.className = 'cge-inline-bar';
+    bar.dataset.cgeInlineBar = 'true';
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', 'Esporta visualizzazione');
+    const definitions: Array<{ action: ToolbarAction; icon: string; label: string }> = [
+      { action: 'copy-png', icon: ICON_COPY, label: 'Copia PNG' },
+      { action: 'download-png', icon: ICON_DOWNLOAD, label: 'Scarica PNG' },
+      { action: 'download-svg', icon: ICON_DOWNLOAD, label: 'Scarica SVG' },
+    ];
+    for (const definition of definitions) {
+      const button = this.doc.createElement('button');
+      button.type = 'button';
+      button.dataset.cgeInlineAction = definition.action;
+      button.title = definition.label;
+      button.setAttribute('aria-label', definition.label);
+      button.innerHTML = `<span class="cge-btn-icon">${definition.icon}</span><span class="cge-btn-label">${definition.label}</span>`;
+      for (const eventName of ['pointerdown', 'mousedown', 'click', 'dblclick'] as const) {
+        button.addEventListener(eventName, (event) => {
+          event.stopPropagation();
+        });
+      }
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        if (this.busy) return;
+        this.callbacks.onInlineAction(record, definition.action);
+      });
+      bar.appendChild(button);
+    }
+    bar.addEventListener('pointerdown', (event) => event.stopPropagation());
+    bar.addEventListener('click', (event) => event.stopPropagation());
+    return bar;
+  }
+
+  private renderInlineBar(record: CandidateRecord, bar: HTMLDivElement): void {
+    const effective = getEffectiveCandidate(record);
+    const vector = effective.vector;
+    const scale = this.currentSettings.scale;
+    const primary = this.primaryActionFor(effective);
+    bar.setAttribute('aria-label', `Esporta ${effective.label || 'visualizzazione'}`);
+    for (const action of ['copy-png', 'download-png', 'download-svg'] as ToolbarAction[]) {
+      const button = bar.querySelector<HTMLButtonElement>(`[data-cge-inline-action="${action}"]`);
+      if (!button) continue;
+      if (action === 'download-svg') {
+        button.hidden = !vector;
+        button.title = effective.kind === 'svg'
+          ? 'Scarica SVG vettoriale (stili incorporati)'
+          : 'Scarica SVG del grafico interno';
+      } else if (action === 'copy-png') {
+        button.title = `Copia PNG ${scale}x negli appunti (immagine)`;
+      } else {
+        button.title = `Scarica PNG ${scale}x`;
+      }
+      button.classList.toggle('cge-btn-primary', action === primary);
+      button.classList.toggle('cge-btn-secondary', action !== primary);
+    }
+  }
+
+  private primaryActionFor(effective: CandidateRecord): ToolbarAction {
+    if (this.currentSettings.defaultFormat === 'svg' && effective.vector) return 'download-svg';
+    return 'download-png';
+  }
+
+  syncInlineBars(records: CandidateRecord[], settings?: Settings): void {
+    if (settings) this.currentSettings = settings;
+    const active = new Set(records);
+    for (const [record, bar] of [...this.inlineBars]) {
+      if (!active.has(record)) {
+        bar.remove();
+        this.inlineBars.delete(record);
+      }
+    }
+    for (const record of records) {
+      const effective = getEffectiveCandidate(record);
+      const usable = effective.areaRect ? true : !!effective.element && effective.element.isConnected;
+      if (!usable) {
+        this.removeInlineBar(record);
+        continue;
+      }
+      let bar = this.inlineBars.get(record);
+      if (!bar) {
+        bar = this.createInlineBar(record);
+        this.inlineBars.set(record, bar);
+        this.inlineLayer.appendChild(bar);
+      }
+      this.renderInlineBar(record, bar);
+    }
+  }
+
+  removeInlineBar(record: CandidateRecord): void {
+    const bar = this.inlineBars.get(record);
+    if (!bar) return;
+    bar.remove();
+    this.inlineBars.delete(record);
+  }
+
+  clearInlineBars(): void {
+    for (const bar of this.inlineBars.values()) bar.remove();
+    this.inlineBars.clear();
+  }
+
+  /** Posiziona la barra azioni persistente sotto l'elemento (o sopra se manca spazio). */
+  positionInlineBar(record: CandidateRecord, anchor: Box | null): void {
+    const bar = this.inlineBars.get(record);
+    if (!bar) return;
+    if (!anchor || anchor.width <= 0 || anchor.height <= 0 || (this.activeRecord === record && this.visible)) {
+      bar.dataset.cgeInlineAnchor = anchor ? 'true' : 'false';
+      bar.style.display = 'none';
+      return;
+    }
+    const win = this.doc.defaultView ?? window;
+    const viewportWidth = win.innerWidth;
+    const viewportHeight = win.innerHeight;
+    const margin = 8;
+    const gap = 6;
+    bar.classList.toggle('cge-compact', anchor.width < (record.vector ? 330 : 225));
+    bar.style.display = 'flex';
+    bar.dataset.cgeInlineAnchor = 'true';
+    const width = bar.offsetWidth;
+    const height = bar.offsetHeight;
+    if (width <= 0 || height <= 0) return;
+    const left = clamp(anchor.right - width, margin, Math.max(margin, viewportWidth - width - margin));
+    const below = anchor.bottom + gap;
+    let top = below;
+    let placement: 'below' | 'above' | 'inside' = 'below';
+    if (below + height > viewportHeight - margin) {
+      const above = anchor.top - height - gap;
+      if (above >= margin) {
+        top = above;
+        placement = 'above';
+      } else {
+        top = clamp(anchor.bottom - height - margin, margin, Math.max(margin, viewportHeight - height - margin));
+        placement = 'inside';
+      }
+    }
+    top = clamp(top, margin, Math.max(margin, viewportHeight - height - margin));
+    bar.dataset.placement = placement;
+    bar.style.left = `${Math.round(left)}px`;
+    bar.style.top = `${Math.round(top)}px`;
+  }
+
   setBusy(busy: boolean, action?: ToolbarAction): void {
     this.busy = busy;
+    this.inlineLayer.dataset.busy = busy ? 'true' : 'false';
     this.toolbar.setAttribute('aria-busy', busy ? 'true' : 'false');
     if (busy && action) this.toolbar.dataset.busyAction = action;
     else delete this.toolbar.dataset.busyAction;
@@ -569,6 +757,7 @@ export class Overlay {
 
   destroy(): void {
     this.destroyed = true;
+    this.clearInlineBars();
     for (const timer of this.toastTimers.values()) window.clearTimeout(timer);
     this.toastTimers.clear();
     this.host.remove();

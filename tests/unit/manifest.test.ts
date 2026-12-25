@@ -27,12 +27,14 @@ interface Manifest {
 }
 
 describe('manifest di produzione', () => {
-  it('è Manifest V3 con permessi minimi e host solo chatgpt.com', async () => {
+  it('è Manifest V3: permessi API minimi, host <all_urls> per la cattura e content script solo su chatgpt.com', async () => {
     const manifest = await readJson<Manifest>('src/manifest.json');
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.name).toBe('ChatGPT Graph Exporter');
     expect(manifest.permissions).toEqual(['storage', 'activeTab', 'clipboardWrite', 'scripting']);
-    expect(manifest.host_permissions).toEqual(['https://chatgpt.com/*']);
+    // captureVisibleTab richiede <all_urls> oppure activeTab: con <all_urls> le
+    // catture funzionano senza aprire il popup a ogni scheda/ricaricamento.
+    expect(manifest.host_permissions).toEqual(['<all_urls>']);
     expect(manifest.optional_permissions).toBeUndefined();
     expect(manifest.optional_host_permissions).toBeUndefined();
     expect(manifest.web_accessible_resources).toBeUndefined();
@@ -48,7 +50,7 @@ describe('manifest di produzione', () => {
     expect(manifest.action.default_title).toBe('ChatGPT Graph Exporter');
     expect(manifest.content_scripts).toHaveLength(1);
     const script = manifest.content_scripts[0]!;
-    expect(script.matches).toEqual(['https://chatgpt.com/*']);
+    expect(script.matches).toEqual(['https://chatgpt.com/*', 'https://chat.openai.com/*']);
     expect(script.js).toEqual(['content.js']);
     expect(script.run_at).toBe('document_idle');
     expect(script.all_frames ?? false).toBe(false);

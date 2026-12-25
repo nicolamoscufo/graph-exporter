@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ChatGPT Graph Exporter",
   "short_name": "Graph Exporter",
-  "version": "2.0.0",
+  "version": "2.3.2",
   "description": "Esporta grafici, diagrammi, visualizzazioni e immagini da ChatGPT come PNG o SVG. Tutto in locale.",
   "minimum_chrome_version": "116",
   "icons": {
@@ -28,7 +28,7 @@
     "scripting"
   ],
   "host_permissions": [
-    "https://chatgpt.com/*"
+    "<all_urls>"
   ],
   "background": {
     "service_worker": "background.js",
@@ -37,7 +37,8 @@
   "content_scripts": [
     {
       "matches": [
-        "https://chatgpt.com/*"
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*"
       ],
       "js": [
         "content.js"

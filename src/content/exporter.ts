@@ -6,9 +6,18 @@ import {
   captureVisibleElementToPng,
   type CaptureOverlayHooks,
 } from './capture';
+import { resolveEffectiveBackground } from './dom';
 import { ExportError, readableError } from './errors';
+import { exportImageToPng } from './image-export';
+import { fetchResourceText } from './resource-fetch';
 import type { ToolbarAction } from './overlay';
-import { rasterizePreparedSvg, serializeSvgElement, type RasterizedPng } from './svg-export';
+import {
+  prepareStandaloneSvg,
+  rasterizePreparedSvg,
+  serializeSvgElement,
+  type PreparedSvg,
+  type RasterizedPng,
+} from './svg-export';
 import type { CandidateRecord } from './types';
 
 export interface ExportOutcome {
@@ -74,81 +83,69 @@ async function captureRecordAsPng(
   };
 }
 
-async function pngFromSvg(
-  record: CandidateRecord,
-  settings: Settings,
-  hooks: CaptureOverlayHooks,
-): Promise<PngResult> {
-  if (!record.element) throw new ExportError('NO_ELEMENT', 'SVG non più presente nella pagina.');
-  const svg = record.element as SVGSVGElement;
-  const scale = settings.scale;
-  const transparent = settings.transparentBackground;
-
-  let prepared: Awaited<ReturnType<typeof serializeSvgElement>>;
-  try {
-    prepared = await serializeSvgElement(svg, { transparentBackground: transparent });
-  } catch (serializeError) {
-    try {
-      const fallback = await captureRecordAsPng(record, scale, transparent, hooks);
-      return {
-        ...fallback,
-        usedFallback: true,
-        notice: combineNotices(
-          'Serializzazione SVG non riuscita: PNG creato con cattura schermo.',
-          fallback.notice,
-        ),
-      };
-    } catch (captureError) {
-      throw new ExportError(
-        captureError instanceof ExportError ? captureError.code : 'SVG_RASTER',
-        `${readableError(serializeError, 'Serializzazione SVG non riuscita.')} Anche la cattura schermo di riserva non è riuscita: ${readableError(captureError)}`,
-      );
-    }
+async function prepareVectorSvg(record: CandidateRecord, settings: Settings): Promise<PreparedSvg> {
+  if (record.vectorUrl) {
+    const text = await fetchResourceText(record.vectorUrl, record.document);
+    const rect = record.element?.getBoundingClientRect();
+    const background = record.element ? resolveEffectiveBackground(record.element) : undefined;
+    return prepareStandaloneSvg(text, {
+      ...(rect && rect.width > 0 ? { width: rect.width } : {}),
+      ...(rect && rect.height > 0 ? { height: rect.height } : {}),
+      transparentBackground: settings.transparentBackground,
+      ...(background ? { backgroundColor: background } : {}),
+      baseDocument: record.document,
+    });
   }
-
-  // Se l'SVG contiene risorse esterne non incorporate, la cattura visibile è
-  // più fedele. Se la cattura non è consentita si tenta comunque la
-  // rasterizzazione dell'SVG con le risorse disponibili.
-  if (prepared.hasUnresolvedResources) {
-    try {
-      const fallback = await captureRecordAsPng(record, scale, transparent, hooks);
-      return {
-        ...fallback,
-        usedFallback: true,
-        notice: combineNotices(
-          'Alcune risorse dell’SVG non sono state incorporate: PNG creato con cattura schermo.',
-          fallback.notice,
-        ),
-      };
-    } catch {
-      // prosegue con la rasterizzazione best-effort
-    }
+  const vectorSource = record.vectorElement ?? (record.kind === 'svg' ? record.element : null);
+  if (!vectorSource) {
+    throw new ExportError(
+      'SVG_NOT_AVAILABLE',
+      'SVG non disponibile: questa visualizzazione non è vettoriale e viene esportata solo come PNG.',
+    );
   }
+  return serializeSvgElement(vectorSource as SVGSVGElement, {
+    transparentBackground: settings.transparentBackground,
+  });
+}
 
+async function pngFromSvg(record: CandidateRecord, settings: Settings): Promise<PngResult> {
+  if (!record.vectorUrl && !record.vectorElement && record.kind === 'svg' && !record.element) {
+    throw new ExportError('NO_ELEMENT', 'SVG non più presente nella pagina.');
+  }
+  const prepared = await prepareVectorSvg(record, settings);
   try {
-    const raster = await rasterizePreparedSvg(prepared, scale);
+    const raster = await rasterizePreparedSvg(prepared, settings.scale);
     return {
       ...raster,
       usedFallback: false,
       notice: combineNotices(prepared.warnings[0]),
     };
   } catch (rasterError) {
-    try {
-      const fallback = await captureRecordAsPng(record, scale, transparent, hooks);
-      return {
-        ...fallback,
-        usedFallback: true,
-        notice: combineNotices(
-          'Il rendering vettoriale non è riuscito: PNG creato con cattura schermo.',
-          fallback.notice,
-        ),
-      };
-    } catch (captureError) {
-      throw new ExportError(
-        captureError instanceof ExportError ? captureError.code : 'SVG_RASTER',
-        `${readableError(rasterError, 'Rasterizzazione SVG non riuscita.')} Anche la cattura schermo di riserva non è riuscita: ${readableError(captureError)}`,
-      );
-    }
+    throw new ExportError(
+      rasterError instanceof ExportError ? rasterError.code : 'SVG_RASTER',
+      readableError(rasterError, 'Rasterizzazione SVG non riuscita.'),
+    );
+  }
+}
+
+async function pngFromImage(record: CandidateRecord, settings: Settings): Promise<PngResult> {
+  if (!record.element) throw new ExportError('NO_ELEMENT', 'Immagine non più presente nella pagina.');
+  const image = record.element;
+  if (image.localName.toLowerCase() !== 'img') {
+    throw new ExportError('NO_ELEMENT', 'L’elemento selezionato non è un’immagine.');
+  }
+  try {
+    const raster = await exportImageToPng(image as HTMLImageElement, {
+      scale: settings.scale,
+      transparentBackground: settings.transparentBackground,
+    });
+    return { ...raster, usedFallback: false };
+  } catch (error) {
+    if (error instanceof ExportError && error.code === 'TOO_LARGE') throw error;
+    throw new ExportError(
+      error instanceof ExportError ? error.code : 'IMAGE_FAILED',
+      readableError(error, 'Export dell’immagine non riuscito.'),
+    );
   }
 }
 
@@ -191,14 +188,18 @@ async function createPng(
   settings: Settings,
   hooks: CaptureOverlayHooks,
 ): Promise<PngResult> {
+  // Qualsiasi candidato con sorgente vettoriale viene renderizzato dall'SVG
+  // (mai con screenshot), anche se il contenitore è un wrapper o un <img>.
+  if (record.vector && (record.vectorUrl || record.vectorElement || record.kind === 'svg')) {
+    return pngFromSvg(record, settings);
+  }
   switch (record.kind) {
-    case 'svg':
-      return pngFromSvg(record, settings, hooks);
     case 'canvas':
       return pngFromCanvas(record, settings, hooks);
+    case 'image':
+      return pngFromImage(record, settings);
     case 'html':
     case 'iframe':
-    case 'image':
     case 'area':
       return captureRecordAsPng(record, settings.scale, settings.transparentBackground, hooks);
     default:
@@ -264,17 +265,15 @@ export async function executeExport(
   const hooks = captureHooks(overlay);
 
   if (action === 'download-svg') {
-    const vectorSource = record.vectorElement ?? (record.kind === 'svg' ? record.element : null);
-    if (!record.vector || !vectorSource) {
+    const hasVectorSource = Boolean(record.vectorUrl || record.vectorElement || (record.kind === 'svg' && record.element));
+    if (!record.vector || !hasVectorSource) {
       throw new ExportError(
         'SVG_NOT_AVAILABLE',
         'SVG non disponibile: questa visualizzazione non è vettoriale e viene esportata solo come PNG.',
       );
     }
     try {
-      const prepared = await serializeSvgElement(vectorSource as SVGSVGElement, {
-        transparentBackground: settings.transparentBackground,
-      });
+      const prepared = await prepareVectorSvg(record, settings);
       const blob = new Blob([prepared.text], { type: 'image/svg+xml;charset=utf-8' });
       const filename = buildExportFilename({ format: 'svg', label: record.label, date });
       triggerDownload(blob, filename);

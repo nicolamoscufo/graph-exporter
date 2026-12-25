@@ -17,17 +17,19 @@ servizi dell'estensione, nessuna telemetria, nessun codice remoto.
 | Shadow DOM | Gli stili della pagina non attraversano lo Shadow DOM; le mutazioni interne non risalgono al document. | Traversal ricorsivo degli open shadow root, observer dedicati e riconciliazione periodica. |
 | Toolbar duplicate | Più scansioni durante lo streaming possono sovrapporsi. | Un solo host overlay con Shadow DOM, una sola toolbar e una mappa `Element -> record` con riconciliazione; listener e attributi vengono ripristinati alla rimozione. |
 | Export SVG | Un SVG estratto perde gli stili del documento, riferimenti `url(#...)` possono diventare assoluti, font e immagini possono essere esterni. | Clonazione, stili calcolati inline, normalizzazione dei riferimenti interni, font e immagini incorporati quando accessibili, sanitizzazione di script/gestori eventi, sfondo effettivo opzionale. |
-| Rasterizzazione SVG | Gli SVG caricati come immagine non scaricano risorse esterne e la CSP della pagina può influire su blob URL. | Risorse incorporate, blob URL, rendering su canvas; in caso di errore si ricade sulla cattura visibile. |
+| Rasterizzazione SVG | Gli SVG caricati come immagine non scaricano risorse esterne e la CSP della pagina può influire su blob URL. | Risorse incorporate, blob URL, rendering su canvas; nessun fallback screenshot, errore leggibile in caso di fallimento. |
 | Canvas | Il buffer può essere contaminato (tainted) da immagini cross-origin; il backing store può avere risoluzione diversa dal layout. | Export nativo dal buffer scalato con ridisegno ad alta qualità; in caso di errore/taint fallback a `captureVisibleTab`. Nessun SVG nativo per canvas. |
 | HTML / iframe / immagini | Layout, ombre, bordi, filtri e contenuti compositi non sono serializzabili in modo affidabile. | `captureVisibleTab` dal service worker + ritaglio in coordinate bitmap mappate da `innerWidth/innerHeight` a dimensione reale dello screenshot (copre DPR e zoom). |
 | Fuori viewport / elementi oversize | `captureVisibleTab` cattura solo la viewport. | Scorrimento automatico (`scrollIntoView` istantaneo) per elementi che stanno nella viewport; per elementi più grandi (in altezza, larghezza o entrambe), inclusi iframe alti e contenuti in iframe same-origin più piccoli del grafico, cattura a riquadri con stitching (`stitched-capture.ts`): griglia con sovrapposizione, scroll della catena di contenitori/finestre/frame, occultamento temporaneo di header/composer fissi o sticky estranei e ripristino nel `finally`. Se un riquadro non è rivelabile o l'output supera i limiti del canvas: errore leggibile, nessun file parziale. |
 | Iframe | Gli iframe same-origin sono accessibili; quelli cross-origin sono opachi. | Scansione ricorsiva dei documenti same-origin con coordinate composte; per iframe cross-origin con titolo/attributi da grafico si offre solo cattura dell'area visibile con limitazione segnalata. |
-| Permessi | `captureVisibleTab` richiede `<all_urls>` oppure `activeTab`. | Manifest di produzione minimale: `storage`, `activeTab`, `clipboardWrite`, `scripting`, host `https://chatgpt.com/*` (nessun `<all_urls>`). L'apertura del popup (gesto utente) concede `activeTab`, usato anche per iniettare `content.js` su richiesta in pagine `http/https` diverse da ChatGPT; se la cattura non è autorizzata viene mostrato un messaggio con l'azione da compiere. I test E2E usano una variante del manifest con `<all_urls>` e content script su `127.0.0.1`, perché l'automazione headless non può cliccare l'icona del browser; il manifest di produzione e il fallback senza `activeTab` sono verificati in `production-permission.spec.ts`. |
+| Permessi | `captureVisibleTab` richiede `<all_urls>` oppure `activeTab`. | Manifest di produzione: permessi API `storage`, `activeTab`, `clipboardWrite`, `scripting`; `host_permissions: <all_urls>` per far funzionare le catture schermo e il recupero delle immagini nel service worker senza aprire il popup. Il content script automatico resta limitato a `https://chatgpt.com/*`; su altre pagine viene iniettato solo su richiesta dal popup. I test E2E estendono solo i match del content script a `127.0.0.1`; il manifest di produzione è verificato in `production-permission.spec.ts`. |
 
 ## Moduli
 
 - `src/background.ts`: service worker; risponde a `CGE_CAPTURE_VISIBLE` usando
-  `chrome.tabs.captureVisibleTab` e inizializza le impostazioni locali.
+  `chrome.tabs.captureVisibleTab`, a `CGE_FETCH_IMAGE`/`CGE_PROBE_SVG` per
+  recuperare/analizzare immagini CDN, reinietta `content.js` nei tab ChatGPT
+  aperti e inizializza le impostazioni locali.
 - `src/shared/*`: tipi, impostazioni, messaggi, geometria di ritaglio, colori,
   euristiche pure (testabili senza DOM).
 - `src/content/detection.ts`: rilevamento di SVG, Canvas, Mermaid, contenitori
@@ -45,9 +47,17 @@ servizi dell'estensione, nessuna telemetria, nessun codice remoto.
   della viewport o del frame, catena di scroll, occultamento/ripristino overlay
   fissi della pagina, ricomposizione su canvas.
 - `src/content/canvas-export.ts`: export nativo del canvas.
+- `src/content/image-export.ts`: export diretto dell'elemento `<img>` raster dal
+  file sorgente (fetch pagina o service worker, `object-fit`, trasparenza
+  opzionale), senza fallback screenshot.
+- `src/content/resource-fetch.ts`: recupero risorse via pagina/service worker,
+  decodifica data URL e probe dinamico per riconoscere endpoint SVG.
+- `src/content/svg-export.ts`: oltre alla serializzazione dell'SVG DOM,
+  `prepareStandaloneSvg` prepara e sanitizza SVG da markup remoto/data URL.
 - `src/content/exporter.ts`: orchestrazione azioni, fallback e nomi file.
-- `src/content/overlay.ts` + `styles.ts`: Shadow DOM, toolbar, toast,
-  evidenziazioni e HUD selezione manuale.
+- `src/content/overlay.ts` + `styles.ts`: Shadow DOM, toolbar, barre azioni
+  persistenti sotto ogni grafico (`.cge-inline-bar`), toast, evidenziazioni e
+  HUD selezione manuale.
 - `src/content/manual.ts`: selezione manuale di elemento o area.
 - `src/content/controller.ts`: observer, riconciliazione, eventi hover/focus,
   navigazione SPA, impostazioni.
@@ -58,19 +68,16 @@ servizi dell'estensione, nessuna telemetria, nessun codice remoto.
 `detection.ts` raccoglie tutti i candidati grezzi (wrapper HTML con indizi,
 SVG, canvas, immagini, iframe) e poi sceglie i rappresentanti:
 
-- Un wrapper HTML con indizio **strutturale** (`class`, `id`, `data-testid`,
-  `data-chart*`, `data-visualization`, `aria-roledescription`) che contiene una
-  sola visualizzazione core viene preferito a quest'ultima. Il candidato
-  composito usa il wrapper come elemento da catturare per PNG/appunti e
-  conserva l'eventuale SVG interno come `vectorElement` per "Scarica SVG".
-  Con wrapper annidati si parte dal più esterno ma, se contiene prosa (`p`,
-  `article`, `blockquote`, `pre`, `ul`, `ol`, `dl`, `table`) fuori dal wrapper
-  interno, si scende in quest'ultimo per non catturare contenuti estranei.
-- Un wrapper con più visualizzazioni core (dashboard) non assorbe nulla.
-- I contenitori Mermaid preferiscono l'SVG vettoriale interno.
-- I wrapper senza indizi strutturali non vengono inventati.
-- La selezione manuale non sostituisce il target con un figlio dominante:
-  cliccando lo sfondo di un wrapper viene esportato il wrapper intero.
+- Per ogni elemento grafico risale gli antenati fino al confine del messaggio,
+  indicizzando quali elementi appartengono a ogni pannello. Figure, indizi
+  strutturali, sfondo, bordi, titoli e didascalie aiutano a distinguere una
+  scheda da una riga di layout o da prosa esterna.
+- Più componenti della stessa scheda condividono un solo candidato HTML e
+  un’unica barra. Le figure autonome di una griglia restano separate.
+- «Solo grafico» permette di selezionare un pannello annidato o una sorgente
+  singola. Una scheda composta non dichiara come proprio SVG uno dei figli.
+- La selezione manuale esporta il nodo evidenziato senza sostituirlo con un
+  discendente. Gli iframe accessibili non duplicano la barra dei figli.
 
 Durante la cattura a riquadri, oltre agli overlay `fixed`/`sticky` estranei,
 una griglia di `document.elementsFromPoint` sul riquadro rileva overlay dinamici
@@ -79,10 +86,15 @@ una griglia di `document.elementsFromPoint` sul riquadro rileva overlay dinamici
 
 ## Rilevamento automatico: ambito e hover
 
-- La scansione parte dai messaggi `[data-message-author-role="assistant"]`. Se
-  non producono candidati, un fallback analizza il resto del documento (anteprime
-  Canvas/artifact, pannelli, portal) ignorando le immagini raster sparse e
-  mantenendo le esclusioni per controlli/navigazione.
+- La scansione parte dai turni `[data-message-author-role="assistant"]` e
+  `[data-turn="assistant"]`, poi cerca anche immagini e anteprime nei portal,
+  senza includere i turni `user`. Le conversazioni `/c/` e `/share/` non
+  richiedono un composer per il fallback sul documento.
+- `MutationObserver` ed eventi `load`/`error` in cattura seguono il documento,
+  i frame same-origin e gli shadow root aperti. Il controller ripete la scansione
+  anche a fine animazione/transizione e al resize; scollega gli observer e i
+  listener dei candidati se il rilevamento viene spento. L'heartbeat ripristina
+  lo stesso host se la pagina lo stacca durante l'idratazione.
 - I candidati ascoltano `pointerenter` e `pointermove`: la toolbar compare
   anche se il puntatore era già dentro il wrapper quando la registrazione è
   stata creata o si sposta tra figli dello stesso wrapper. `handleCandidateEnter`
@@ -98,12 +110,16 @@ una griglia di `document.elementsFromPoint` sul riquadro rileva overlay dinamici
 
 1. L'utente sceglie un'azione nella toolbar (o nella selezione manuale).
 2. `exporter.ts` determina la strategia in base al tipo:
-   - SVG → serializzazione vettoriale → rasterizzazione PNG oppure download SVG;
-   - Canvas → export nativo dal buffer (con fallback a cattura);
-   - HTML/iframe/immagine/area → cattura visibile con ritaglio;
-   - SVG la cui rasterizzazione fallisce → fallback a cattura.
-3. Prima della cattura l'overlay viene nascosto per due frame; l'elemento viene
-   portato completamente in viewport; lo screenshot viene ritagliato usando il
+   - SVG → serializzazione vettoriale (o `prepareStandaloneSvg` per markup
+     remoto) → rasterizzazione PNG oppure download SVG, senza screenshot;
+   - Canvas → export nativo dal buffer (fallback a cattura solo se contaminato);
+   - Immagine/SVG da `<img>`/`<object>`/endpoint → export vettoriale (se la
+     sorgente è SVG, riconosciuta anche con probe dinamico) oppure export
+     diretto del raster dal file sorgente, senza fallback screenshot;
+   - HTML/iframe/area → cattura visibile con ritaglio.
+3. Solo per HTML/iframe/area (o canvas contaminato) prima della cattura
+   l'overlay viene nascosto per due frame; l'elemento viene portato
+   completamente in viewport; lo screenshot viene ritagliato usando il
    rapporto tra bitmap e viewport CSS e ridisegnato alla dimensione richiesta.
 4. Il PNG viene copiato con `navigator.clipboard.write` o scaricato con un
    anchor `download`; l'SVG viene scaricato come file testuale.
@@ -135,3 +151,12 @@ una griglia di `document.elementsFromPoint` sul riquadro rileva overlay dinamici
   iniezione `content.js` su richiesta via `activeTab` + `scripting`, clipping
   antenati overflow, pausa animazioni, sanitizzazione SVG estesa, opacity
   cumulativa, ID overlay protetto, stato live popup; release 2.0.0.
+- **M12** – Solo `<img>` per le immagini generate, export diretto delle immagini,
+  toolbar posizionata sotto il grafico, catture schermo senza popup tramite
+  `host_permissions: <all_urls>` con content script solo su ChatGPT; release 2.1.0.
+- **M13** – Estrazione vettoriale dal DOM senza screenshot: SVG inline anche in
+  button/aria-hidden, wrapper solo come alternativa, SVG da `<img>`/`<object>`/data
+  URL/endpoint con probe dinamico, manuale che risolve l'SVG interno; release 2.2.0.
+- **M14** – Barre azioni persistenti sotto ogni grafico, auto-iniezione nei tab
+  ChatGPT aperti, scansione immagini in portal/lightbox e immagini contenuto con
+  `aria-hidden`/`role=presentation`; release 2.3.0.

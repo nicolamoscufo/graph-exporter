@@ -61,6 +61,10 @@ const HTML_HINT_ATTRIBUTES = [
 ];
 
 const MAX_IFRAME_DEPTH = 2;
+const ASSISTANT_CONTEXT = '[data-message-author-role="assistant"], [data-turn="assistant"]';
+const USER_CONTEXT = '[data-message-author-role="user"], [data-turn="user"]';
+const PAGE_CHROME = 'nav, header, footer, [role="navigation"], [role="toolbar"], [data-testid*="sidebar"], #sidebar';
+const VISUAL_TAGS = new Set(['img', 'svg', 'canvas', 'object', 'embed', 'iframe']);
 
 export interface DetectOptions {
   /** Permette di disattivare il rilevamento delle immagini raster. */
@@ -71,8 +75,6 @@ interface DetectionContext {
   raw: RawCandidate[];
   seen: Set<Element>;
   includeImages: boolean;
-  /** Nel fallback fuori dai messaggi assistant si ignorano le immagini sparse. */
-  skipImages: boolean;
 }
 
 export function detectCandidates(doc: Document = document, options: DetectOptions = {}): RawCandidate[] {
@@ -80,249 +82,149 @@ export function detectCandidates(doc: Document = document, options: DetectOption
     raw: [],
     seen: new Set<Element>(),
     includeImages: options.includeImages ?? true,
-    skipImages: false,
   };
-  const isTopDocument = doc === document;
-  const assistantRoots = isTopDocument ? getAssistantRoots(doc) : [];
-  const scanningOnlyAssistants = assistantRoots.length > 0;
-  const topRoots = isTopDocument
-    ? scanningOnlyAssistants
-      ? assistantRoots
-      : determineScanRoots(doc)
-    : doc.documentElement
-      ? [doc.documentElement]
-      : [];
+  const topRoots = doc === document ? determineScanRoots(doc) : [doc.documentElement];
   collectFromDocument(context, doc, topRoots, 0);
 
-  // Se i messaggi dell'assistente non contengono nulla di esportabile, cerca
-  // anche fuori da essi: anteprime Canvas/artifact, pannelli laterali o portal
-  // collegati alla risposta. Le immagini raster sparse vengono ignorate in
-  // questo fallback per non rilevare allegati dell'utente o elementi di UI.
-  if (scanningOnlyAssistants && context.raw.length === 0 && doc.documentElement) {
-    context.skipImages = true;
-    collectFromDocument(context, doc, [doc.documentElement], 0);
+  // I portal e le anteprime possono coesistere con grafici dentro i messaggi.
+  // Non estendere il rilevamento dei wrapper HTML al resto della pagina.
+  if (topRoots.length && !topRoots.includes(doc.documentElement)) {
+    deepWalk(doc.documentElement, (element) => {
+      if (context.seen.has(element) || !VISUAL_TAGS.has(element.localName.toLowerCase())) return;
+      if (tokenizeName(element.getAttribute('class')).includes('sidebar')) return;
+      context.seen.add(element);
+      const candidate = classifyElement(context, element, doc.documentElement, 0);
+      if (candidate) context.raw.push(candidate);
+    });
   }
 
   return selectVisualCandidates(context.raw);
 }
 
-/** Attributi strutturali che indicano un vero contenitore di visualizzazione. */
-const STRUCTURAL_HINT_ATTRIBUTES = [
-  'class',
-  'id',
-  'data-testid',
-  'data-chart',
-  'data-chart-type',
-  'data-visualization',
-  'aria-roledescription',
-];
+const MESSAGE_BOUNDARY = `${ASSISTANT_CONTEXT}, ${USER_CONTEXT}, [data-message-id], [data-testid^="conversation-turn"], main, article, body, html, .markdown, .prose`;
+const FIGURE = 'figure, [role="figure"], [role="img"], [data-chart], [data-visualization], [data-diagram]';
+const HEADING = 'h1,h2,h3,h4,h5,h6,figcaption,[role="heading"]';
 
-function hasStructuralChartHint(element: Element): boolean {
-  return STRUCTURAL_HINT_ATTRIBUTES.some((attribute) => isChartHint(element.getAttribute(attribute)));
-}
-
-function isMermaidWrapper(element: Element): boolean {
-  try {
-    return element.matches('.mermaid, [data-processed="true"], [data-mermaid]');
-  } catch {
-    return false;
+// I nomi delle classi di ChatGPT cambiano. Risaliamo dai nodi disegnati al
+// pannello che li presenta insieme, senza attraversare i confini del turno.
+function panelAncestors(element: Element): Element[] {
+  const result: Element[] = [];
+  for (let node = composedParentElement(element); node; node = composedParentElement(node)) {
+    if (node.matches(MESSAGE_BOUNDARY)) break;
+    if (node.matches('div, section, aside, fieldset, figure, [role="group"], [role="img"]')) result.push(node);
   }
+  return result;
 }
 
-/**
- * Sceglie i candidati visibili all'utente partendo da tutti quelli grezzi.
- *
- * - Un wrapper HTML con indizio strutturale (es. `.chart-container`,
- *   `.recharts-wrapper`, `.js-plotly-plot`, `[data-visualization]`) che
- *   contiene una sola visualizzazione "core" viene preferito a quest'ultima:
- *   il PNG/copia cattura tutto il wrapper (titolo, etichette, legenda, bordi,
- *   sfondo, pulsanti), mentre l'eventuale SVG interno resta disponibile per
- *   "Scarica SVG". Se i wrapper sono annidati si sceglie il più esterno che
- *   non contenga prosa fuori dal wrapper interno (di solito la card del
- *   grafico), così non si includono paragrafi o elementi di pagina estranei.
- * - Se il wrapper contiene più visualizzazioni (es. una dashboard), non
- *   assorbe nulla: ogni grafico resta un candidato separato.
- * - I contenitori Mermaid continuano a preferire l'SVG vettoriale interno.
- * - I wrapper senza indizi strutturali (es. una semplice card con caption)
- *   non vengono inventati: resta il candidato più specifico.
- * - Un contenitore che contiene altri candidati (iframe, wrapper multi-grafico)
- *   viene scartato in favore dei suoi discendenti.
- */
+function hasPanelFrame(element: Element): boolean {
+  const style = element.ownerDocument.defaultView?.getComputedStyle(element);
+  if (!style || style.display === 'contents') return false;
+  return parseFloat(style.borderTopWidth) > 0 || style.boxShadow !== 'none' ||
+    (style.backgroundColor !== 'rgba(0, 0, 0, 0)' && style.backgroundColor !== 'transparent');
+}
+
+function panelCandidate(element: Element, parts: RawCandidate[], known?: RawCandidate): RawCandidate | null {
+  if (!isGenerallyEligible(element) || element.matches(CONTROL_CONTEXT)) return null;
+  const semantic = element.matches(FIGURE);
+  const framed = hasPanelFrame(element);
+  const heading = element.querySelector(HEADING);
+  const multiple = parts.length > 1;
+  if (!semantic && !framed && !known && !heading && !multiple) return null;
+  const rect = element.getBoundingClientRect();
+  if (!hasSubstantialSize(rect.width, rect.height, 'html')) return null;
+  // Non unire testo della risposta, gallerie o immagini apribili con la
+  // relativa interfaccia di ChatGPT. Un figcaption appartiene alla figura.
+  if (element.querySelector('article, pre, blockquote, [data-message-author-role], [data-turn], [role="list"], [aria-roledescription="carousel"]')) return null;
+  const branches = new Set<Element>();
+  for (const part of parts) {
+    if (part.variant === 'mermaid' || (!multiple && closestComposed(part.element, 'button, [role="button"]', element))) return null;
+    let branch = part.element;
+    for (let parent = composedParentElement(branch); parent && parent !== element; parent = composedParentElement(branch)) {
+      branch = parent;
+    }
+    branches.add(branch);
+  }
+  const siblings = Array.from(element.children).filter((child) => !branches.has(child));
+  const labels = siblings.filter((child) => !child.matches('script,style,button,[role="toolbar"]') &&
+    child.textContent?.trim() && !isElementHidden(child));
+  const prose = labels.filter((child) => child.matches('p,ul,ol,table'));
+  if (!semantic && prose.length && (!framed || prose.length > 1 || prose[0]!.textContent!.length > 180)) return null;
+  if (!semantic && !known && !heading) {
+    // Non aggregare immagini vicine solo per la presenza di un flex/grid.
+    if (multiple && !framed && !labels.length) return null;
+    if (!multiple && (!framed || labels.length === prose.length)) return null;
+  }
+  const label = accessibleLabel(element) || heading?.textContent?.trim() || labels[0]?.textContent?.trim();
+  return {
+    element, kind: 'html', vector: false, limitation: 'capture-only', scopeRole: 'wrapper',
+    label: label?.slice(0, 100) || known?.label || 'Grafico',
+  };
+}
+
+/** Una sola barra per pannello. Un insieme di schede indipendenti non è un grafico. */
 function selectVisualCandidates(raw: RawCandidate[]): RawCandidate[] {
-  const descendants = new Map<RawCandidate, RawCandidate[]>();
-  for (const candidate of raw) {
-    descendants.set(
-      candidate,
-      raw.filter((other) => other !== candidate && composedContains(candidate.element, other.element)),
-    );
-  }
-
-  const isContainerWrapper = (candidate: RawCandidate): boolean =>
-    candidate.kind === 'html' && (descendants.get(candidate)?.length ?? 0) > 0;
-
-  const containsMermaid = (candidate: RawCandidate): boolean =>
-    candidate.variant === 'mermaid' ||
-    (descendants.get(candidate) ?? []).some((descendant) => descendant.variant === 'mermaid');
-
-  const coreVisuals = (candidate: RawCandidate): RawCandidate[] =>
-    (descendants.get(candidate) ?? []).filter((descendant) => !isContainerWrapper(descendant));
-
-  const absorbing = new Set<RawCandidate>();
-  for (const candidate of raw) {
-    if (candidate.kind !== 'html') continue;
-    if (!hasStructuralChartHint(candidate.element)) continue;
-    if (isMermaidWrapper(candidate.element) || containsMermaid(candidate)) continue;
-    if (coreVisuals(candidate).length === 1) absorbing.add(candidate);
-  }
-
-  // Tra wrapper annidati con un solo core si parte dal più esterno, ma se
-  // questo contiene prosa (paragrafi, liste, tabelle, ...) FUORI dal wrapper
-  // interno, si scende in quest'ultimo: evita di catturare testo o elementi
-  // di pagina che stanno oltre la card del grafico, mantenendo invece titolo,
-  // etichette e footer della card stessa.
-  const directAbsorbingChildren = (wrapper: RawCandidate): RawCandidate[] =>
-    [...absorbing].filter(
-      (child) =>
-        child !== wrapper &&
-        composedContains(wrapper.element, child.element) &&
-        ![...absorbing].some(
-          (middle) =>
-            middle !== wrapper &&
-            middle !== child &&
-            composedContains(wrapper.element, middle.element) &&
-            composedContains(middle.element, child.element),
-        ),
-    );
-
-  const PROSE_SELECTOR = 'p, article, blockquote, pre, ul, ol, dl, table';
-  const hasProseOutsideChild = (wrapper: RawCandidate, child: RawCandidate): boolean => {
-    for (const element of deepQueryAll(wrapper.element, PROSE_SELECTOR)) {
-      if (element === wrapper.element) continue;
-      if (composedContains(child.element, element)) continue;
-      if (isElementHidden(element)) continue;
-      if ((element.textContent ?? '').trim().length >= 12) return true;
-    }
-    return false;
-  };
-
-  const preferredAbsorbing = new Set<RawCandidate>();
-  const frontier: RawCandidate[] = [...absorbing].filter(
-    (candidate) =>
-      ![...absorbing].some(
-        (other) => other !== candidate && composedContains(other.element, candidate.element),
-      ),
-  );
-  const visitedAbsorbing = new Set<RawCandidate>();
-  while (frontier.length > 0) {
-    const wrapper = frontier.shift()!;
-    if (visitedAbsorbing.has(wrapper)) continue;
-    visitedAbsorbing.add(wrapper);
-    const children = directAbsorbingChildren(wrapper);
-    if (children.length === 0) {
-      preferredAbsorbing.add(wrapper);
-    } else if (children.length === 1 && !hasProseOutsideChild(wrapper, children[0]!)) {
-      preferredAbsorbing.add(wrapper);
-    } else {
-      frontier.push(...children);
+  const byElement = new Map(raw.map((candidate) => [candidate.element, candidate]));
+  const leaves = raw.filter((candidate) => candidate.kind !== 'html' ||
+    !raw.some((other) => composedContains(candidate.element, other.element)));
+  const ancestors = new Map<RawCandidate, Element[]>();
+  const members = new Map<Element, RawCandidate[]>();
+  for (const leaf of leaves) {
+    const chain = panelAncestors(leaf.element);
+    ancestors.set(leaf, chain);
+    for (const node of chain) {
+      const parts = members.get(node) ?? [];
+      parts.push(leaf);
+      members.set(node, parts);
     }
   }
-
-  const insideAbsorbing = (candidate: RawCandidate): boolean =>
-    [...preferredAbsorbing].some(
-      (wrapper) => wrapper !== candidate && composedContains(wrapper.element, candidate.element),
-    );
-
-  const asContainerAlternative = (wrapper: RawCandidate): ScopeAlternative => ({
-    element: wrapper.element,
-    kind: 'html',
-    vector: false,
-    label: wrapper.label || 'Contenitore esterno',
-    limitation: 'capture-only',
-    role: 'container',
-  });
-
-  const asGraphicAlternative = (candidate: RawCandidate): ScopeAlternative => {
-    const alternative: ScopeAlternative = {
-      element: candidate.element,
-      kind: candidate.kind,
-      vector: candidate.vector,
-      label: candidate.label,
-      role: 'graphic',
-    };
-    if (candidate.vectorElement) alternative.vectorElement = candidate.vectorElement;
-    if (candidate.variant) alternative.variant = candidate.variant;
-    if (candidate.limitation) alternative.limitation = candidate.limitation;
-    if (candidate.limitationDetail) alternative.limitationDetail = candidate.limitationDetail;
-    return alternative;
-  };
-
-  const outerHtmlWrappers = (element: Element): RawCandidate[] => {
-    const seen = new Set<Element>();
-    const wrappers: RawCandidate[] = [];
-    for (const other of raw) {
-      if (other.kind !== 'html' || other.element === element) continue;
-      if (!composedContains(other.element, element) || seen.has(other.element)) continue;
-      seen.add(other.element);
-      wrappers.push(other);
+  const panels = new Map<Element, RawCandidate>();
+  for (const [node, parts] of members) {
+    if (parts.some((part) => part.kind === 'html' || part.kind === 'iframe')) continue;
+    const panel = panelCandidate(node, parts, byElement.get(node));
+    if (panel) panels.set(node, panel);
+  }
+  // Una figura o card autonoma non deve essere riassorbita dalla griglia,
+  // nemmeno se lo streaming aggiunge un secondo SVG solo a una delle card.
+  for (const node of panels.keys()) {
+    if (!node.matches(FIGURE) && !(hasPanelFrame(node) && node.querySelector(HEADING))) continue;
+    const parts = members.get(node)!;
+    for (const outer of ancestors.get(parts[0]!)!) {
+      if (members.get(outer)!.length > parts.length) panels.delete(outer);
     }
-    // Dal più vicino al più esterno: la toolbar mostra per prima l'alternativa
-    // più aderente al candidato.
-    wrappers.sort((a, b) => {
-      const aContainsB = composedContains(a.element, b.element) ? 1 : 0;
-      const bContainsA = composedContains(b.element, a.element) ? -1 : 0;
-      return aContainsB + bContainsA;
-    });
-    return wrappers;
-  };
-
+  }
   const selected: RawCandidate[] = [];
-  for (const candidate of raw) {
-    if (preferredAbsorbing.has(candidate)) {
-      const core = coreVisuals(candidate)[0]!;
-      const composite: RawCandidate = {
-        element: candidate.element,
-        kind: 'html',
-        vector: false,
-        label: candidate.label || core.label,
-        limitation: 'capture-only',
-        scopeRole: 'wrapper',
-      };
-      if (core.variant) composite.variant = core.variant;
-      const vectorSource = core.kind === 'svg' ? (core.vectorElement ?? core.element) : undefined;
-      if (core.vector && vectorSource) {
-        composite.vector = true;
-        composite.vectorElement = vectorSource;
-      }
-      const options: ScopeAlternative[] = [];
-      if (core.element !== candidate.element) {
-        options.push(asGraphicAlternative(core));
-      }
-      for (const wrapper of outerHtmlWrappers(candidate.element)) {
-        options.push(asContainerAlternative(wrapper));
-      }
-      if (options.length > 0) composite.scopeOptions = options;
-      selected.push(composite);
-      continue;
+  const used = new Set<Element>();
+  for (const leaf of leaves) {
+    const chain = ancestors.get(leaf)!;
+    const choices = chain.map((node) => panels.get(node)).filter((item) => item !== undefined);
+    const chosen = choices.at(-1) ?? leaf;
+    if (used.has(chosen.element)) continue;
+    used.add(chosen.element);
+    const options: ScopeAlternative[] = [];
+    if (chosen !== leaf && members.get(chosen.element)!.length === 1) {
+      options.push({ ...leaf, role: 'graphic' });
+    } else if (chosen !== leaf && choices.length > 1) {
+      const inner = choices.slice(0, -1).reverse().find((item) =>
+        members.get(item.element)!.length === members.get(chosen.element)!.length && hasPanelFrame(item.element));
+      if (inner) options.push({ ...inner, role: 'graphic' });
     }
-    if (absorbing.has(candidate)) continue;
-    if (insideAbsorbing(candidate)) continue;
-    if ((descendants.get(candidate)?.length ?? 0) > 0) continue;
-    candidate.scopeRole = candidate.kind === 'html' ? 'wrapper' : 'graphic';
-    const containerOptions = outerHtmlWrappers(candidate.element).map(asContainerAlternative);
-    if (containerOptions.length > 0) candidate.scopeOptions = containerOptions;
-    selected.push(candidate);
+    for (const node of chain) {
+      const outer = byElement.get(node);
+      if (outer?.kind !== 'html' || !composedContains(node, chosen.element)) continue;
+      options.push({ ...outer, role: chosen === leaf && !options.length && leaf.kind !== 'html' ? 'wrapper' : 'container' });
+    }
+    selected.push({ ...chosen, scopeRole: chosen.kind === 'html' ? 'wrapper' : 'graphic', scopeOptions: options });
   }
   return selected;
 }
 
 /**
- * Su ChatGPT si analizzano solo i messaggi dell'assistente. Se i contenitori
- * non sono ancora presenti (DOM cambiato) si usa il documento, ma solo quando
- * esiste un composer: nella landing page pubblica non si mostrano toolbar.
+ * Prima le risposte; se manca il markup dei turni, riconosce anche le
+ * conversazioni in sola lettura senza composer. Esclude la landing pubblica.
  * Su altri host (fixture, test) si analizza il documento.
  */
 function getAssistantRoots(doc: Document): Element[] {
-  return deepQueryAll(doc, '[data-message-author-role="assistant"]').filter(
+  return deepQueryAll(doc, ASSISTANT_CONTEXT).filter(
     (element) => !isOverlayElement(element),
   );
 }
@@ -330,7 +232,8 @@ function getAssistantRoots(doc: Document): Element[] {
 export function determineScanRoots(doc: Document): Element[] {
   const assistants = getAssistantRoots(doc);
   if (assistants.length > 0) return assistants;
-  if (isChatGptHost(doc.location?.hostname ?? '') && !hasComposer(doc)) return [];
+  const isConversation = /\/(?:c|share)\/[^/]+/.test(doc.location?.pathname ?? '');
+  if (isChatGptHost(doc.location?.hostname ?? '') && !hasComposer(doc) && !isConversation) return [];
   return doc.documentElement ? [doc.documentElement] : [];
 }
 
@@ -378,6 +281,14 @@ function hasAncestorMatching(element: Element, selector: string, stopAt: Element
   return null;
 }
 
+// Le miniature in griglie e i grafici verticali possono essere più stretti
+// della soglia generica. Mantieni la soglia prudente fuori dalle risposte.
+function hasContentSize(element: Element, rect: DOMRect, kind: 'svg' | 'image'): boolean {
+  return hasSubstantialSize(rect.width, rect.height, kind) ||
+    (((rect.width >= 80 && rect.height >= 80) || (rect.width >= 180 && rect.height >= 48)) &&
+      !!closestComposed(element, ASSISTANT_CONTEXT));
+}
+
 function classifyElement(
   context: DetectionContext,
   element: Element,
@@ -386,14 +297,23 @@ function classifyElement(
 ): RawCandidate | null {
   const tag = element.localName.toLowerCase();
 
+  if (VISUAL_TAGS.has(tag)) {
+    if (closestComposed(element, USER_CONTEXT)) return null;
+    if (depth === 0 && scanRoot === element.ownerDocument.documentElement && closestComposed(element, PAGE_CHROME)) return null;
+  }
+
   if (tag === 'svg') {
     if (hasAncestorMatching(element, 'svg', scanRoot)) return null;
-    if (!isGenerallyEligible(element)) return null;
+    // L'SVG del grafico può essere dentro un <button>/<a> (anteprima
+    // cliccabile di ChatGPT o wrapper di librerie): non va escluso come un
+    // controllo. Anche aria-hidden viene ignorato perché molte librerie lo
+    // impostano su SVG visibili; le soglie e il filtro decorativo escludono
+    // comunque icone e SVG nascosti (display/visibility/opacity).
+    if (!element.isConnected || isElementHidden(element)) return null;
     if (closestComposed(element, CODE_CONTEXT, scanRoot)) return null;
-    if (closestComposed(element, CONTROL_CONTEXT, scanRoot)) return null;
     if (hasDecorativeContext(element, scanRoot)) return null;
     const rect = element.getBoundingClientRect();
-    if (!hasSubstantialSize(rect.width, rect.height, 'svg')) return null;
+    if (!hasContentSize(element, rect, 'svg')) return null;
     const insideMermaidContainer =
       hasAncestorMatching(element, '.mermaid, [data-processed="true"], [data-mermaid]', scanRoot) !== null ||
       tokenizeName(element.getAttribute('class')).includes('mermaid') ||
@@ -431,22 +351,54 @@ function classifyElement(
   }
 
   if (tag === 'img') {
-    if (!context.includeImages || context.skipImages) return null;
-    if (!isGenerallyEligible(element)) return null;
+    if (!context.includeImages) return null;
+    // Le immagini contenuto possono essere marcate aria-hidden o
+    // role=presentation da wrapper React: decide la dimensione + il filtro
+    // decorativo (icone/avatar/loghi restano esclusi).
+    if (!element.isConnected || isElementHidden(element)) return null;
     if (closestComposed(element, CODE_CONTEXT, scanRoot)) return null;
-    if (closestComposed(element, CONTROL_CONTEXT, scanRoot)) return null;
-    if (element.getAttribute('role') === 'presentation' || element.getAttribute('role') === 'none') return null;
     if (hasDecorativeContext(element, scanRoot, true)) return null;
     const image = element as HTMLImageElement;
     if (image.complete && image.naturalWidth === 0 && image.naturalHeight === 0) return null;
     const rect = element.getBoundingClientRect();
-    if (!hasSubstantialSize(rect.width, rect.height, 'image')) return null;
+    if (!hasContentSize(element, rect, 'image')) return null;
+    const vectorUrl = svgSourceUrl(image.currentSrc || image.getAttribute('src') || '', image.ownerDocument.baseURI);
+    if (vectorUrl) {
+      return {
+        element,
+        kind: 'svg',
+        vector: true,
+        vectorUrl,
+        label: accessibleLabel(element) || 'Grafico SVG',
+      };
+    }
     return {
       element,
       kind: 'image',
       vector: false,
       label: accessibleLabel(element) || 'Immagine',
-      limitation: 'capture-only',
+    };
+  }
+
+  if (tag === 'object' || tag === 'embed') {
+    if (!isGenerallyEligible(element)) return null;
+    if (closestComposed(element, CODE_CONTEXT, scanRoot)) return null;
+    if (hasDecorativeContext(element, scanRoot)) return null;
+    const rawSrc =
+      tag === 'object'
+        ? (element.getAttribute('data') ?? element.getAttribute('src') ?? '')
+        : (element.getAttribute('src') ?? '');
+    const type = (element.getAttribute('type') ?? '').toLowerCase();
+    const vectorUrl = svgSourceUrl(rawSrc, element.ownerDocument.baseURI, type.includes('svg'));
+    if (!vectorUrl) return null;
+    const rect = element.getBoundingClientRect();
+    if (!hasContentSize(element, rect, 'svg')) return null;
+    return {
+      element,
+      kind: 'svg',
+      vector: true,
+      vectorUrl,
+      label: accessibleLabel(element) || 'Grafico SVG',
     };
   }
 
@@ -462,10 +414,6 @@ function classifyElement(
 
   // Contenitori HTML / CSS / custom element.
   if (NON_CONTAINER_TAGS.has(tag) || element.namespaceURI === 'http://www.w3.org/2000/svg') return null;
-  if (!isGenerallyEligible(element)) return null;
-  if (closestComposed(element, CODE_CONTEXT, scanRoot)) return null;
-  if (closestComposed(element, CONTROL_CONTEXT, scanRoot)) return null;
-  if (hasDecorativeContext(element, scanRoot)) return null;
   let hinted = false;
   for (const attribute of HTML_HINT_ATTRIBUTES) {
     if (isChartHint(element.getAttribute(attribute))) {
@@ -475,6 +423,11 @@ function classifyElement(
   }
   if (!hinted) return null;
   if (element.childElementCount === 0) return null;
+  if (closestComposed(element, USER_CONTEXT)) return null;
+  if (!isGenerallyEligible(element)) return null;
+  if (closestComposed(element, CODE_CONTEXT, scanRoot)) return null;
+  if (closestComposed(element, CONTROL_CONTEXT, scanRoot)) return null;
+  if (hasDecorativeContext(element, scanRoot)) return null;
   const rect = element.getBoundingClientRect();
   if (!hasSubstantialSize(rect.width, rect.height, 'html')) return null;
   return {
@@ -505,7 +458,7 @@ function classifyIframe(
   // Un iframe dentro una risposta dell'assistente è quasi sempre un contenuto
   // incorporato/visualizzazione (artifact HTML, widget, canvas): viene
   // considerato candidato anche senza titolo o classe parlanti.
-  const insideAssistant = closestComposed(iframe, '[data-message-author-role="assistant"]') !== null;
+  const insideAssistant = closestComposed(iframe, ASSISTANT_CONTEXT) !== null;
 
   let innerDoc: Document | null = null;
   try {
@@ -519,20 +472,9 @@ function classifyIframe(
     if (depth < MAX_IFRAME_DEPTH && innerDoc.documentElement) {
       innerCandidates = collectFromDocument(context, innerDoc, [innerDoc.documentElement], depth + 1);
     }
-    if (innerCandidates.length > 0) {
-      if (hint || insideAssistant) {
-        // Verrà scartato dal filtro dei contenitori perché contiene candidati
-        // più specifici; resta utile se i figli vengono rimossi.
-        return {
-          element: iframe,
-          kind: 'iframe',
-          vector: false,
-          label,
-          limitation: 'capture-only',
-        };
-      }
-      return null;
-    }
+    // Il documento interno ha già prodotto i suoi candidati. Non aggiungere
+    // una seconda barra al frame; se si svuota verrà rivalutato al prossimo scan.
+    if (innerCandidates.length > 0) return null;
     if (hint || insideAssistant) {
       return {
         element: iframe,
@@ -581,11 +523,39 @@ function accessibleLabel(element: Element): string {
         if (text) return text;
       }
     }
+    let ancestor = composedParentElement(element);
+    let depth = 0;
+    while (ancestor && depth < 3) {
+      const ancestorLabel = ancestor.getAttribute('aria-label')?.trim();
+      if (ancestorLabel && !isDecorativeLabel(ancestorLabel)) return ancestorLabel;
+      ancestor = composedParentElement(ancestor);
+      depth += 1;
+    }
   }
   return '';
 }
 
+/** Riconosce una sorgente immagine che contiene un SVG (data URL, .svg, ?format=svg). */
+export function svgSourceUrl(raw: string, baseURI: string, forceSvgType = false): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^data:image\/svg\+xml/i.test(trimmed)) return trimmed;
+  try {
+    const url = new URL(trimmed, baseURI);
+    if (!['http:', 'https:', 'blob:', 'file:'].includes(url.protocol)) return null;
+    const path = url.pathname.toLowerCase();
+    if (forceSvgType || path.endsWith('.svg')) return url.href;
+    if (/svg/i.test(url.searchParams.get('format') ?? '')) return url.href;
+    if (/svg/i.test(url.searchParams.get('type') ?? '')) return url.href;
+    if (/image\/svg\+xml/i.test(url.searchParams.get('mime') ?? '')) return url.href;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function hasDecorativeContext(element: Element, scanRoot: Element, includeImageSrc = false): boolean {
+  const inReply = VISUAL_TAGS.has(element.localName) && !!closestComposed(element, ASSISTANT_CONTEXT);
   let current: Element | null = element;
   let depth = 0;
   while (current && depth <= 4) {
@@ -593,14 +563,17 @@ function hasDecorativeContext(element: Element, scanRoot: Element, includeImageS
       if (isDecorativeName(current.getAttribute(attribute))) return true;
     }
     for (const attribute of ['aria-label', 'alt', 'title', 'name']) {
-      if (isDecorativeLabel(current.getAttribute(attribute))) return true;
+      const label = current.getAttribute(attribute);
+      // Una descrizione come «Generated image: logo for a bakery» non è
+      // un'etichetta UI. Classi, identificatori e nomi brevi restano filtrati.
+      if (isDecorativeLabel(label) && (!inReply || tokenizeName(label).length <= 2)) return true;
     }
     if (includeImageSrc && depth === 0) {
       const src = current.getAttribute('src');
       if (src) {
         try {
           const url = new URL(src, current.ownerDocument.baseURI);
-          if (isDecorativeName(url.pathname)) return true;
+          if (/^https?:$/.test(url.protocol) && isDecorativeName(url.pathname)) return true;
         } catch {
           // src non valido: ignora
         }

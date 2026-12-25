@@ -17,6 +17,43 @@ Metodo: revisione manuale modulo per modulo, `tsc --noEmit --noUnusedLocals --no
 
 ---
 
+## 1-quinquies. Aggiornamento 2.3.0 — attivazione automatica e pulsanti sempre visibili
+
+- **Barra azioni persistente**: `Overlay` crea una `.cge-inline-bar` sotto ogni candidato automatico (Copia PNG / Scarica PNG / Scarica SVG) visibile appena il grafico viene rilevato, senza hover né popup; si nasconde solo mentre è attiva la toolbar completa per quel candidato. Posizionamento aggiornato su scroll/resize/mutazioni/heartbeat.
+- **Auto-iniezione**: il background reinietta `content.js` nei tab ChatGPT aperti a `onInstalled`, `onStartup`, al risveglio del service worker e su `tabs.onUpdated` (status complete); il manifest copre anche `https://chat.openai.com/*`.
+- **Rilevamento più ampio**: scansione di immagini/object/embed anche fuori dai messaggi assistant (portal/lightbox) escludendo gli upload dentro `[data-message-author-role="user"]`; immagini contenuto con `aria-hidden` o `role=presentation` accettate se grandi e non decorative.
+- **Test**: `vector-extraction.spec.ts` verifica la barra persistente visibile senza hover e il download diretto dal pulsante; 43 unit test, 48 PASS + 1 SKIP E2E.
+
+---
+
+## 1-quater. Aggiornamento 2.2.0 — estrazione vettoriale dal DOM senza screenshot
+
+Dopo la segnalazione che lo screenshot catturava esattamente ciò che si vede a schermo, il flusso è stato cambiato:
+
+- **Nessun assorbimento dei wrapper**: `selectVisualCandidates` non preferisce più un wrapper HTML alla visualizzazione interna. Il candidato predefinito è sempre l'elemento reale (SVG, canvas, immagine, grafico HTML/CSS); i wrapper restano «Card»/«Contenitore esterno» nel selettore area.
+- **SVG ovunque nel DOM**: rilevamento di `<svg>` anche dentro `<button>`/`<a>` e con `aria-hidden` se visibile e sopra soglia; Shadow DOM e iframe same-origin già supportati.
+- **SVG da immagini e oggetti**: `<img src="...svg">`, `data:image/svg+xml`, `<object>`/`<embed type="image/svg+xml">`; un probe dinamico (pagina o service worker) legge content-type e prime righe per promuovere a vettoriale anche endpoint senza estensione `.svg`.
+- **Nessuno screenshot per vettoriali e immagini**: `pngFromSvg` non ricade più su `captureVisibleTab`; `pngFromImage` esporta solo la sorgente originale (errore leggibile se non recuperabile); `prepareStandaloneSvg` sanitizza e incorpora immagini per il markup SVG remoto.
+- **Selezione manuale**: cliccando il contenitore di un grafico vettoriale viene estratto l'SVG interno con `findPrimarySvgIn`.
+- **Test**: nuova suite `vector-extraction.spec.ts` che rende `captureVisibleTab` fallace nel service worker per dimostrare che l'export vettoriale non usa screenshot; test aggiornati per wrapper, auto-detection, immagini; 43 unit test e 48 PASS + 1 SKIP E2E.
+
+---
+
+## 1-ter. Aggiornamento 2.1.0 — fix immagini generate, toolbar e catture senza popup
+
+Modifiche applicate dopo i problemi segnalati su screenshot e immagini generate:
+
+| Problema | Causa | Correzione 2.1.0 |
+| --- | --- | --- |
+| L'immagine generata da ChatGPT non veniva catturata come solo `<img>` | Le immagini dentro `<button>`/`<a>` erano escluse da `CONTROL_CONTEXT`; inoltre un wrapper HTML con indizio strutturale assorbiva l'immagine core e veniva catturato al posto suo. | `detection.ts`: le immagini dentro controlli cliccabili sono valide (soglie e filtro decorativo restano); i wrapper HTML non assorbono più un core `image`, che resta il candidato predefinito. Il wrapper resta disponibile nel selettore area. |
+| Screenshot dipendente dall'apertura del popup | `captureVisibleTab` richiede `<all_urls>` oppure `activeTab`; senza popup la cattura falliva. | `manifest.json`: `host_permissions: <all_urls>` (content script automatico sempre solo `chatgpt.com`). Nuovo `image-export.ts` per esportare direttamente l'`<img>` dal file sorgente, con fallback nel service worker per CDN cross-origin e ultimo fallback alla cattura. |
+| Pulsanti sopra il grafico invece che sotto | `Overlay.positionToolbar` preferiva lo spazio sopra l'ancora. | Posizionamento preferenziale **sotto** l'elemento (`data-placement="below"`), sopra solo se non c'è spazio, con clamp nella viewport. |
+| Overlay/cornice di ChatGPT inclusi nell'immagine | La cattura ritagliava il wrapper o sovrapposizioni. | Export diretto dell'`<img>` (rispetta `object-fit`, scala e trasparenza opzionale): esclude card, bordi e overlay esterni; lo screenshot resta solo come fallback. |
+
+Verifiche 2.1.0: TypeScript PASS, 42/42 unit test, 45 PASS + 1 SKIP E2E (nuovi `image-generation.spec.ts`; `production-permission.spec.ts` aggiornato per cattura senza popup; `capture.spec.ts` e wrapper invariati).
+
+---
+
 ## 1-bis. Aggiornamento 2.0.0 — stato delle modifiche richieste
 
 Tutte le voci della roadmap applicabili in modo sicuro sono state implementate nella release **2.0.0** (42 test unitari, 44 test E2E: 43 PASS + 1 SKIP live).

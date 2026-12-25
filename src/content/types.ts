@@ -16,6 +16,7 @@ export interface ScopeAlternative {
   kind: CandidateKind;
   vector: boolean;
   vectorElement?: Element;
+  vectorUrl?: string;
   label: string;
   variant?: 'mermaid';
   limitation?: LimitationCode;
@@ -30,6 +31,8 @@ export interface RawCandidate {
   vector: boolean;
   /** SVG vettoriale da usare per "Scarica SVG" quando element è un wrapper HTML composito. */
   vectorElement?: Element;
+  /** URL o data URL di una sorgente SVG (es. <img src="...svg"> o <object data="...svg">). */
+  vectorUrl?: string;
   label: string;
   variant?: 'mermaid';
   limitation?: LimitationCode;
@@ -46,6 +49,8 @@ export interface CandidateRecord {
   vector: boolean;
   /** SVG interno da serializzare per "Scarica SVG" (wrapper composito). */
   vectorElement?: Element;
+  /** Sorgente SVG remota/data URL (immagine o oggetto vettoriale). */
+  vectorUrl?: string;
   label: string;
   variant?: 'mermaid';
   source: 'auto' | 'manual';
@@ -109,6 +114,7 @@ export function getEffectiveCandidate(record: CandidateRecord): CandidateRecord 
     kind: option.kind,
     vector: option.vector,
     vectorElement: option.vectorElement,
+    vectorUrl: option.vectorUrl,
     label: option.label,
     variant: option.variant,
     limitation: option.limitation,

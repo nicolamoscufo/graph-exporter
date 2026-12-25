@@ -57,7 +57,7 @@ test.describe('Popup impostazioni', () => {
     await expect(popup.locator('#transparentBackground')).not.toBeChecked();
     await expect(popup.locator('#autoDetect')).toBeChecked();
     await expect(popup.locator('#scale-value')).toHaveText('2x');
-    await expect(popup.locator('#version')).toHaveText('v2.0.0');
+    await expect(popup.locator('#version')).toHaveText('v2.3.2');
     // La scheda attiva è la pagina del popup stesso: nessun content script.
     await expect(popup.locator('#manualButton')).toBeDisabled();
     await expect(popup.locator('#status')).toContainText('Apri chatgpt.com');

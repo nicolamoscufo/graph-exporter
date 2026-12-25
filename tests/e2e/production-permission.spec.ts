@@ -8,27 +8,24 @@ import {
   waitForExtensionMarker,
   type ExtensionSession,
 } from '../helpers/extension';
-import { isNearColor, pixelAt } from '../helpers/png';
+import { isNearColor, pixelAt, readPng } from '../helpers/png';
 import {
   clickDownload,
   expectToolbarVisible,
   hoverAndShowToolbar,
-  toolbar,
   toolbarButton,
 } from '../helpers/ui';
 
 /**
- * Verifica il manifest di PRODUZIONE: permessi minimi (storage, activeTab,
- * clipboardWrite; host solo chatgpt.com). In questo contesto la cattura
- * schermo non è autorizzata finché l'utente non apre il popup (gesto che
- * concede activeTab). L'automazione headless non può cliccare l'icona del
- * browser, quindi questo test verifica il messaggio di fallback e che SVG,
- * canvas nativi e il ripristino dell'overlay funzionino comunque.
+ * Verifica il manifest di PRODUZIONE: le catture schermo devono funzionare
+ * senza aprire il popup (host_permissions <all_urls>), mentre il content
+ * script automatico resta limitato a chatgpt.com. Per le fixture locali viene
+ * esteso solo matches del content script, non i permessi del manifest.
  */
 const PROD_VARIANT = '/tmp/opencode/cge-production-variant';
 const PROJECT_ROOT = process.cwd();
 
-test.describe('Manifest di produzione e fallback senza activeTab', () => {
+test.describe('Manifest di produzione: cattura senza popup e content script solo ChatGPT', () => {
   let session: ExtensionSession;
 
   test.beforeAll(async () => {
@@ -41,10 +38,13 @@ test.describe('Manifest di produzione e fallback senza activeTab', () => {
       host_permissions: string[];
       content_scripts: Array<{ matches: string[] }>;
     };
-    // Solo l'iniezione del content script viene estesa alle fixture locali:
-    // i permessi e gli host_permissions restano quelli di produzione.
     expect(manifest.permissions).toEqual(['storage', 'activeTab', 'clipboardWrite', 'scripting']);
-    expect(manifest.host_permissions).toEqual(['https://chatgpt.com/*']);
+    expect(manifest.host_permissions).toEqual(['<all_urls>']);
+    // I match originali del content script restano solo su ChatGPT.
+    const sourceManifest = JSON.parse(
+      await readFile(path.join(PROJECT_ROOT, 'src/manifest.json'), 'utf8'),
+    ) as { content_scripts: Array<{ matches: string[] }> };
+    expect(sourceManifest.content_scripts[0]!.matches).toEqual(['https://chatgpt.com/*', 'https://chat.openai.com/*']);
     manifest.content_scripts[0]!.matches = ['http://127.0.0.1/*'];
     await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
 
@@ -56,47 +56,39 @@ test.describe('Manifest di produzione e fallback senza activeTab', () => {
     await session.close();
   });
 
-  test('cattura non autorizzata: errore leggibile, nessun file e overlay ripristinato', async () => {
+  test('grafico HTML: download PNG riuscito al primo avvio, senza aprire il popup', async () => {
     const page = await session.context.newPage();
     await page.goto(`${BASE_URL}/html-chart.html`);
     await waitForExtensionMarker(page);
     await expect(page.locator('[data-cge-candidate]')).toHaveCount(1);
     await hoverAndShowToolbar(page, page.locator('#html-chart'));
-
-    let downloads = 0;
-    page.on('download', () => {
-      downloads += 1;
-    });
-    await toolbarButton(page, 'download-png').click();
-    const errorToast = page.locator('[data-cge-toast="error"]').last();
-    await expect(errorToast).toContainText('Errore:', { timeout: 8000 });
-    await expect(errorToast).toContainText('Cattura schermo non consentita su questa scheda');
-    await expect(errorToast).toContainText('Apri il popup dell’estensione');
-    await page.waitForTimeout(400);
-    expect(downloads).toBe(0);
-    // L'overlay non resta nascosto dopo l'errore.
-    await expect(toolbar(page)).toBeVisible();
-    const hostDisplay = await page.evaluate(() => getComputedStyle(document.getElementById('cge-root')!).display);
-    expect(hostDisplay).not.toBe('none');
+    const download = await clickDownload(page, 'download-png');
+    const image = await readPng((await download.path())!);
+    expect([image.width, image.height]).toEqual([840, 480]);
+    await expect(page.locator('[data-cge-toast="error"]')).toHaveCount(0);
+    await expect(page.locator('[data-cge-toast="success"]').last()).toContainText('PNG scaricato');
     await page.close();
   });
 
-  test('SVG e canvas nativi funzionano senza permesso di cattura; canvas contaminato mostra errore combinato', async () => {
+  test('immagine e canvas contaminato: export diretto/fallback senza popup; SVG e canvas nativi invariati', async () => {
+    const imagePage = await session.context.newPage();
+    await imagePage.goto(`${BASE_URL}/image.html`);
+    await waitForExtensionMarker(imagePage);
+    await hoverAndShowToolbar(imagePage, imagePage.locator('#raster-image'));
+    const imageDownload = await clickDownload(imagePage, 'download-png');
+    const imagePng = await readPng((await imageDownload.path())!);
+    expect([imagePng.width, imagePng.height]).toEqual([960, 540]);
+    expect(isNearColor(pixelAt(imagePng, 12, 12), [220, 38, 38, 255], 22)).toBe(true);
+    await imagePage.close();
+
     const svgPage = await session.context.newPage();
     await svgPage.goto(`${BASE_URL}/svg-light.html`);
     await waitForExtensionMarker(svgPage);
     await hoverAndShowToolbar(svgPage, svgPage.locator('#sales-chart'));
-
     const svgDownload = await clickDownload(svgPage, 'download-svg');
     expect(svgDownload.suggestedFilename()).toMatch(/\.svg$/);
     const svgText = await readFile((await svgDownload.path())!, 'utf8');
     expect(svgText).toContain('Vendite 2026');
-
-    await hoverAndShowToolbar(svgPage, svgPage.locator('#sales-chart'));
-    const pngDownload = await clickDownload(svgPage, 'download-png');
-    const png = await readAndImport(await pngDownload.path());
-    expect([png.width, png.height]).toEqual([960, 540]);
-    expect(isNearColor(pixelAt(png, 213, 345), [239, 68, 68, 255], 8)).toBe(true);
     await svgPage.close();
 
     const canvasPage = await session.context.newPage();
@@ -104,7 +96,7 @@ test.describe('Manifest di produzione e fallback senza activeTab', () => {
     await waitForExtensionMarker(canvasPage);
     await hoverAndShowToolbar(canvasPage, canvasPage.locator('#chart-canvas'));
     const canvasDownload = await clickDownload(canvasPage, 'download-png');
-    const canvasPng = await readAndImport(await canvasDownload.path());
+    const canvasPng = await readPng((await canvasDownload.path())!);
     expect([canvasPng.width, canvasPng.height]).toEqual([960, 540]);
     expect(isNearColor(pixelAt(canvasPng, 210, 350), [239, 68, 68, 255], 8)).toBe(true);
     await canvasPage.close();
@@ -114,18 +106,17 @@ test.describe('Manifest di produzione e fallback senza activeTab', () => {
     await taintedPage.waitForFunction(() => document.documentElement.dataset.fixtureReady === 'true');
     await waitForExtensionMarker(taintedPage);
     await hoverAndShowToolbar(taintedPage, taintedPage.locator('#tainted-canvas'));
+    const taintedDownloadPromise = taintedPage.waitForEvent('download');
     await toolbarButton(taintedPage, 'download-png').click();
-    const errorToast = taintedPage.locator('[data-cge-toast="error"]').last();
-    await expect(errorToast).toContainText('Il canvas contiene dati protetti da cross-origin', { timeout: 8000 });
-    await expect(errorToast).toContainText('Anche la cattura schermo di riserva non è riuscita');
-    await expect(errorToast).toContainText('Cattura schermo non consentita');
+    const taintedDownload = await taintedDownloadPromise;
+    await expect(taintedPage.locator('[data-cge-toast="error"]')).toHaveCount(0);
+    const taintedPng = await readPng((await taintedDownload.path())!);
+    expect([taintedPng.width, taintedPng.height]).toEqual([960, 540]);
+    expect(isNearColor(pixelAt(taintedPng, 100, 450), [239, 68, 68, 255], 14)).toBe(true);
+    await expect(taintedPage.locator('[data-cge-toast="info"]')).toContainText(
+      'Il canvas non è leggibile direttamente',
+    );
     await expectToolbarVisible(taintedPage);
     await taintedPage.close();
   });
 });
-
-async function readAndImport(filePath: string | null): Promise<import('../helpers/png').PngImage> {
-  if (!filePath) throw new Error('Percorso download non disponibile');
-  const { readPng } = await import('../helpers/png');
-  return readPng(filePath);
-}

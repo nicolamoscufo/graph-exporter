@@ -96,6 +96,8 @@ describe('impostazioni', () => {
 describe('messaggi runtime', () => {
   it('accetta solo messaggi noti', () => {
     expect(isRuntimeRequest({ type: 'CGE_CAPTURE_VISIBLE' })).toBe(true);
+    expect(isRuntimeRequest({ type: 'CGE_FETCH_IMAGE', url: 'https://example.test/img.png' })).toBe(true);
+    expect(isRuntimeRequest({ type: 'CGE_FETCH_IMAGE' })).toBe(false);
     expect(isRuntimeRequest({ type: 'CGE_START_MANUAL' })).toBe(true);
     expect(isRuntimeRequest({ type: 'CGE_PING' })).toBe(true);
     expect(isRuntimeRequest({ type: 'CGE_GET_STATUS' })).toBe(true);

@@ -33,17 +33,23 @@ test.describe('Robustezza del rilevamento automatico', () => {
     await expect(page.locator('#outside-svg')).not.toHaveAttribute('data-cge-candidate', /.*/);
     await expect(page.locator('img.user-upload')).not.toHaveAttribute('data-cge-candidate', /.*/);
 
-    const box = await page.locator('#outside-preview').boundingBox();
-    expect(box).not.toBeNull();
     await page.locator('#outside-svg').hover();
     await expectToolbarVisible(page);
     await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Anteprima grafico esterno');
+    const wrapper = (await page.locator('#outside-preview').boundingBox())!;
+    const card = await clickDownload(page, 'download-png');
+    const png = await readPng((await card.path())!);
+    expect([png.width, png.height]).toEqual([wrapper.width * 2, wrapper.height * 2]);
+    await page.locator('#outside-svg').hover();
+    await page.locator('[data-cge-scope]').click();
+    await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Grafico anteprima');
     await expect(toolbarButton(page, 'download-svg')).toBeVisible();
     const download = await clickDownload(page, 'download-png');
     const image = await readPng((await download.path())!);
-    expect([image.width, image.height]).toEqual([Math.round(box!.width * 2), Math.round(box!.height * 2)]);
-    // Sfondo del wrapper esterno e barra rossa dell'SVG interno.
+    // Solo l'SVG interno (480×220 CSS × 2), non il wrapper esterno da 520 px.
+    expect([image.width, image.height]).toEqual([960, 440]);
     expect(isNearColor(pixelAt(image, 24, 24), [11, 18, 32, 255], 6)).toBe(true);
+    expect(isNearColor(pixelAt(image, 180, 310), [239, 68, 68, 255], 12)).toBe(true);
     await page.close();
   });
 
@@ -76,6 +82,7 @@ test.describe('Robustezza del rilevamento automatico', () => {
 
     await expect(page.locator('[data-cge-candidate]')).toHaveCount(1, { timeout: 5000 });
     await expect(page.locator('#dynamic-wrap')).toHaveAttribute('data-cge-candidate', 'html');
+    await expect(page.locator('#dynamic-svg')).not.toHaveAttribute('data-cge-candidate', /.*/);
 
     // Solo pointermove (nessun pointerenter/over): deve mostrare la toolbar.
     await page.evaluate(() => {

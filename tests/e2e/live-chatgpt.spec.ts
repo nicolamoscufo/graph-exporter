@@ -56,8 +56,10 @@ test.describe('ChatGPT reale (opzionale, sessione autorizzata)', () => {
     const extensionDir = path.join(PROJECT_ROOT, 'dist');
     const manifest = JSON.parse(await readFile(path.join(extensionDir, 'manifest.json'), 'utf8')) as {
       host_permissions: string[];
+      content_scripts: Array<{ matches: string[] }>;
     };
-    expect(manifest.host_permissions).toEqual(['https://chatgpt.com/*']);
+    expect(manifest.host_permissions).toEqual(['<all_urls>']);
+    expect(manifest.content_scripts[0]?.matches).toEqual(['https://chatgpt.com/*', 'https://chat.openai.com/*']);
 
     const context = await chromium.launchPersistentContext(userDataDir, {
       headless,

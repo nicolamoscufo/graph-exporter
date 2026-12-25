@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture immagine generata come su ChatGPT</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+    <style>
+      body {
+        padding: 32px;
+      }
+      .chatgpt-thread {
+        width: min(760px, 100%);
+        margin: 0 auto;
+      }
+      .assistant-message {
+        padding: 8px 0;
+      }
+      .imagegen-card {
+        position: relative;
+        width: 564px;
+        max-width: 100%;
+        padding: 18px;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        border-radius: 22px;
+        background: #0f172a;
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.25);
+      }
+      .imagegen-open {
+        display: block;
+        width: 480px;
+        max-width: 100%;
+        padding: 0;
+        border: 0;
+        border-radius: 14px;
+        background: #111827;
+        cursor: zoom-in;
+        line-height: 0;
+      }
+      #generated-image {
+        display: block;
+        width: 480px;
+        height: 270px;
+        border-radius: 14px;
+        object-fit: fill;
+      }
+      .imagegen-overlay-dot {
+        position: absolute;
+        top: 28px;
+        right: 64px;
+        width: 44px;
+        height: 44px;
+        border-radius: 999px;
+        background: #ff00ff;
+        pointer-events: none;
+      }
+      .imagegen-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 14px;
+        color: #cbd5e1;
+        font-size: 12.5px;
+      }
+      .imagegen-actions {
+        display: inline-flex;
+        gap: 6px;
+      }
+      .imagegen-actions button {
+        height: 28px;
+        padding: 0 10px;
+        border: 1px solid #334155;
+        border-radius: 8px;
+        background: #1e293b;
+        color: #e2e8f0;
+        font: 600 12px Arial, sans-serif;
+      }
+    </style>
+  </head>
+  <body class="theme-light">
+    <div class="chatgpt-thread">
+      <div class="assistant-message" data-message-author-role="assistant">
+        <div class="imagegen-card imagegen-chart-card" id="imagegen-card" role="group" aria-label="Immagine generata da ChatGPT">
+          <button type="button" class="imagegen-open" id="imagegen-open" aria-label="Apri immagine generata">
+            <img
+              id="generated-image"
+              src="/assets/chart-image.png"
+              width="960"
+              height="540"
+              alt="Grafico generato da ChatGPT"
+            />
+          </button>
+          <span class="imagegen-overlay-dot" id="imagegen-overlay" aria-hidden="true"></span>
+          <div class="imagegen-footer">
+            <span>Immagine generata · 1024 × 1024</span>
+            <span class="imagegen-actions">
+              <button type="button">Condividi</button>
+              <button type="button">Scarica</button>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

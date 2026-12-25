@@ -17,10 +17,8 @@ export default async function globalSetup(): Promise<void> {
     host_permissions: string[];
     content_scripts: Array<{ matches: string[] }>;
   };
-  // Variante SOLO per i test E2E: l'automazione headless non può cliccare
-  // l'icona dell'estensione per ottenere activeTab, quindi la cattura viene
-  // abilitata con <all_urls>. Il manifest di produzione resta minimale.
-  manifest.host_permissions = ['<all_urls>'];
+  // Variante SOLO per i test E2E: estende i match del content script alle
+  // fixture locali. host_permissions e permessi restano quelli di produzione.
   manifest.content_scripts[0]!.matches = ['http://127.0.0.1/*'];
   await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
 }

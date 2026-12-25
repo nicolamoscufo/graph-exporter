@@ -48,7 +48,7 @@ export function requestVisibleCapture(): Promise<string> {
               reject(
                 new ExportError(
                   'CAPTURE_PERMISSION',
-                  'Cattura schermo non consentita su questa scheda. Apri il popup dell’estensione cliccando la sua icona, poi riprova.',
+                  'Cattura schermo non consentita su questa scheda. Verifica i permessi dell’estensione e riprova.',
                 ),
               ),
             );

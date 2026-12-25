@@ -49,8 +49,14 @@ const popupHtml = await readFile(path.join(dist, 'popup.html'), 'utf8');
 if (/<script[^>]+\bsrc=["']https?:/i.test(popupHtml) || /<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?\S[\s\S]*?<\/script>/i.test(popupHtml)) {
   throw new Error('popup.html contiene script remoti o inline non consentiti dalla CSP MV3.');
 }
-if (manifest.permissions.includes('<all_urls>') || manifest.host_permissions.includes('<all_urls>')) {
-  throw new Error('Il manifest di produzione non deve contenere <all_urls>.');
+// La cattura schermo senza apertura del popup richiede <all_urls>, ma il
+// rilevamento automatico deve restare limitato a chatgpt.com.
+const allowedMatches = ['https://chatgpt.com/*', 'https://chat.openai.com/*'];
+if (manifest.content_scripts[0]?.matches?.some((match) => !allowedMatches.includes(match))) {
+  throw new Error('Il content script di produzione deve essere limitato ai domini ChatGPT.');
+}
+if (!manifest.host_permissions?.includes('<all_urls>')) {
+  throw new Error('Il manifest di produzione deve dichiarare host_permissions <all_urls> per captureVisibleTab.');
 }
 
 const archiveEntries = {};

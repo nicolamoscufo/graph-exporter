@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture grafico vettoriale ChatGPT</title>
+    <link rel="stylesheet" href="/fixtures.css" />
+    <style>
+      body {
+        padding: 32px;
+      }
+      .chart-card {
+        position: relative;
+        width: 540px;
+        padding: 18px;
+        border: 1px solid #334155;
+        border-radius: 22px;
+        background: #0f172a;
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+        box-sizing: border-box;
+      }
+      .chart-open {
+        display: block;
+        width: 480px;
+        max-width: 100%;
+        padding: 0;
+        border: 0;
+        border-radius: 14px;
+        background: #111827;
+        cursor: zoom-in;
+        line-height: 0;
+      }
+      #chatgpt-vector-svg {
+        display: block;
+        width: 480px;
+        height: 270px;
+      }
+      .overlay-dot {
+        position: absolute;
+        top: 24px;
+        right: 26px;
+        width: 44px;
+        height: 44px;
+        border-radius: 999px;
+        background: #ff00ff;
+        pointer-events: none;
+      }
+      .chart-footer {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 14px;
+        color: #cbd5e1;
+        font-size: 12.5px;
+      }
+      .chart-footer button {
+        height: 28px;
+        padding: 0 10px;
+        border: 1px solid #334155;
+        border-radius: 8px;
+        background: #1e293b;
+        color: #e2e8f0;
+      }
+    </style>
+  </head>
+  <body class="theme-light">
+    <div class="message message--plain" data-message-author-role="assistant">
+      <div class="recharts-wrapper chart-card" id="chatgpt-vector-card" aria-label="Card grafico ChatGPT">
+        <button type="button" class="chart-open" id="chatgpt-chart-open" aria-label="Apri grafico vettoriale">
+          <svg
+            id="chatgpt-vector-svg"
+            class="recharts-surface"
+            viewBox="0 0 640 360"
+            width="480"
+            height="270"
+            role="img"
+            aria-label="Grafico vettoriale ChatGPT"
+          >
+            <rect width="640" height="360" fill="#f8fafc" />
+            <text x="40" y="52" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#0f172a">Vendite vettoriali</text>
+            <rect x="80" y="200" width="80" height="120" rx="8" fill="#ef4444" />
+            <rect x="220" y="140" width="80" height="180" rx="8" fill="#3b82f6" />
+            <rect x="360" y="80" width="80" height="240" rx="8" fill="#22c55e" />
+            <circle cx="540" cy="100" r="30" fill="#8b5cf6" />
+          </svg>
+        </button>
+        <span class="overlay-dot" id="chatgpt-vector-overlay" aria-hidden="true"></span>
+        <div class="chart-footer">
+          <span>Grafico interattivo</span>
+          <button type="button">Condividi</button>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

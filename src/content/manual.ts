@@ -6,6 +6,7 @@ import {
   isElement,
   isOverlayElement,
 } from './dom';
+import { svgSourceUrl } from './detection';
 import type { ManualMode, Overlay } from './overlay';
 import type { LimitationCode } from './types';
 
@@ -13,6 +14,7 @@ export interface ManualPick {
   element: Element;
   kind: CandidateKind;
   vector: boolean;
+  vectorUrl?: string;
   limitation?: LimitationCode;
   limitationDetail?: string;
 }
@@ -78,7 +80,22 @@ export function classifyManualPick(target: Element): ManualPick {
   if (isSvgTag(target)) return { element: target, kind: 'svg', vector: true };
   if (tag === 'canvas') return { element: target, kind: 'canvas', vector: false };
   if (tag === 'img') {
-    return { element: target, kind: 'image', vector: false, limitation: 'capture-only' };
+    const image = target as HTMLImageElement;
+    const vectorUrl = svgSourceUrl(
+      image.currentSrc || image.getAttribute('src') || '',
+      image.ownerDocument.baseURI,
+    );
+    if (vectorUrl) return { element: target, kind: 'svg', vector: true, vectorUrl };
+    return { element: target, kind: 'image', vector: false };
+  }
+  if (tag === 'object' || tag === 'embed') {
+    const rawSrc =
+      tag === 'object'
+        ? (target.getAttribute('data') ?? target.getAttribute('src') ?? '')
+        : (target.getAttribute('src') ?? '');
+    const type = (target.getAttribute('type') ?? '').toLowerCase();
+    const vectorUrl = svgSourceUrl(rawSrc, target.ownerDocument.baseURI, type.includes('svg'));
+    if (vectorUrl) return { element: target, kind: 'svg', vector: true, vectorUrl };
   }
   if (tag === 'iframe') return pickIframe(target as HTMLIFrameElement);
   return { element: target, kind: 'html', vector: false, limitation: 'capture-only' };

@@ -207,6 +207,98 @@ button {
   }
 }
 
+/* ---------- Barre azioni persistenti sotto i grafici ---------- */
+.cge-inline-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.cge-inline-layer[data-busy="true"] .cge-inline-bar {
+  pointer-events: none;
+  opacity: 0.6;
+}
+.cge-inline-bar {
+  position: fixed;
+  display: none;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--cge-surface-border);
+  background: rgba(17, 24, 39, 0.93);
+  color: var(--cge-text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), 0 1px 0 rgba(255, 255, 255, 0.08) inset;
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+  pointer-events: auto;
+  white-space: nowrap;
+  user-select: none;
+  font-family: var(--cge-font);
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+.cge-inline-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 7px;
+  color: #e5e7eb;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.cge-inline-bar button:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: #ffffff;
+}
+.cge-inline-bar button.cge-btn-primary {
+  background: #f9fafb;
+  color: #111827;
+  font-weight: 600;
+}
+.cge-inline-bar button.cge-btn-primary:hover {
+  background: #ffffff;
+}
+.cge-inline-bar .cge-btn-icon {
+  display: inline-flex;
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
+  align-items: center;
+  justify-content: center;
+}
+.cge-inline-bar .cge-btn-icon svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+.cge-inline-bar.cge-compact .cge-btn-label {
+  display: none;
+}
+.cge-inline-bar.cge-compact button {
+  padding: 0 4px;
+}
+.cge-inline-bar button:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 1px;
+}
+@media (max-width: 420px) {
+  .cge-inline-bar .cge-btn-label {
+    display: none;
+  }
+  .cge-inline-bar button {
+    padding: 0 6px;
+  }
+}
+
 /* ---------- Riquadri evidenziazione ---------- */
 .cge-focus-box {
   position: fixed;

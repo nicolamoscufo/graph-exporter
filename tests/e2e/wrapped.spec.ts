@@ -39,21 +39,13 @@ function countRegion(
   return count;
 }
 
-async function innerPointInWrapper(page: Page, wrapperSelector: string, svgX: number, svgY: number): Promise<{ x: number; y: number }> {
-  return page.evaluate(
-    ([wrapperSel, sx, sy]) => {
-      const wrapper = document.querySelector(wrapperSel as string)!.getBoundingClientRect();
-      const svg = document.querySelector('#inner-diagram')!.getBoundingClientRect();
-      return {
-        x: svg.left - wrapper.left + ((sx as number) * svg.width) / 480,
-        y: svg.top - wrapper.top + ((sy as number) * svg.height) / 280,
-      };
-    },
-    [wrapperSelector, svgX, svgY] as const,
-  );
+async function wrapperBox(page: Page, selector: string): Promise<{ width: number; height: number }> {
+  const box = await page.locator(selector).boundingBox();
+  if (!box) throw new Error(`Bounding box non disponibile per ${selector}`);
+  return { width: box.width, height: box.height };
 }
 
-test.describe('Wrapper completo invece dell’elemento più interno', () => {
+test.describe('Grafici vettoriali dentro wrapper HTML: estrazione SVG e selettore area', () => {
   test.beforeAll(async () => {
     session = await launchExtension({ viewport: { width: 1200, height: 900 } });
     await session.context.grantPermissions(['clipboard-read'], { origin: BASE_URL });
@@ -67,7 +59,7 @@ test.describe('Wrapper completo invece dell’elemento più interno', () => {
     await resetSettings(session.serviceWorker);
   });
 
-  test('wrapper HTML con SVG interno: PNG e clipboard catturano tutto il wrapper, SVG esporta il vettoriale interno', async () => {
+  test('wrapper HTML con SVG: default Card, il selettore area permette il solo SVG vettoriale', async () => {
     const page = await session.context.newPage();
     await page.goto(`${BASE_URL}/wrapped-diagram.html`);
     await waitForExtensionMarker(page);
@@ -76,56 +68,44 @@ test.describe('Wrapper completo invece dell’elemento più interno', () => {
     await expect(page.locator('#inner-diagram')).not.toHaveAttribute('data-cge-candidate', /.*/);
     await expect(page.locator('#cge-root')).toHaveCount(1);
 
-    const wrapperBox = await page.locator('#wrapped-diagram').boundingBox();
-    expect(wrapperBox).not.toBeNull();
-    const expectedWidth = Math.round(wrapperBox!.width * 2);
-    const expectedHeight = Math.round(wrapperBox!.height * 2);
-    // Il wrapper è più grande del solo SVG interno (480×280 → 960×560 a 2x).
-    expect(expectedWidth).toBeGreaterThan(1400);
-
-    // Hover sull'SVG interno: la toolbar è quella del wrapper completo.
     await page.locator('#inner-diagram').hover();
     await expectToolbarVisible(page);
-    await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Diagramma rete neurale');
+    const area = page.locator('[data-cge-scope]');
+    await expect(area).toHaveAttribute('data-cge-scope-current', 'wrapper');
+    await expect(toolbarButton(page, 'download-svg')).toBeHidden();
+    await toolbarButton(page, 'copy-png').click();
+    await expect(page.locator('[data-cge-toast="success"]').last()).toContainText('PNG copiato');
+    const cardCopy = await readClipboardPng(page);
+    const bounds = await wrapperBox(page, '#wrapped-diagram');
+    expect([cardCopy.image.width, cardCopy.image.height]).toEqual([Math.round(bounds.width * 2), Math.round(bounds.height * 2)]);
+    await hoverAndShowToolbar(page, page.locator('#inner-diagram'));
+    await area.click();
+    await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Rete neurale');
     await expect(toolbarButton(page, 'download-svg')).toBeVisible();
-    await expect(toolbarButton(page, 'download-svg')).toHaveAttribute('title', /grafico interno/i);
+    await expect(toolbarButton(page, 'download-svg')).toHaveAttribute('title', /vettoriale/);
     await expect(page.locator('[data-cge-limit]')).toBeHidden();
 
-    const purple = await innerPointInWrapper(page, '#wrapped-diagram', 46, 70);
+    // PNG dal solo SVG (480×280 CSS × 2), non dalla card HTML.
     const download = await clickDownload(page, 'download-png');
-    expect(download.suggestedFilename()).toMatch(/^chatgpt-graph-diagramma-rete-neurale-\d{8}-\d{6}\.png$/);
+    expect(download.suggestedFilename()).toMatch(/^chatgpt-graph-rete-neurale-\d{8}-\d{6}\.png$/);
     const image = await readPng((await download.path())!);
-    expect([image.width, image.height]).toEqual([expectedWidth, expectedHeight]);
+    expect([image.width, image.height]).toEqual([960, 560]);
+    expect(isNearColor(pixelAt(image, 6, 6), [11, 18, 32, 255], 6)).toBe(true);
+    expect(isNearColor(pixelAt(image, 92, 140), [139, 92, 246, 255], 14)).toBe(true);
+    expect(isNearColor(pixelAt(image, 420, 266), [139, 92, 246, 255], 14)).toBe(false);
 
-    // Sfondo e bordo del wrapper (#0b1220), non il solo SVG.
-    expect(isNearColor(pixelAt(image, 24, 24), [11, 18, 32, 255], 6)).toBe(true);
-    // Titolo HTML e chip in alto, fuori dall'SVG.
-    const headerLight = countRegion(image, 60, 40, 1100, 130, [248, 250, 252], 30);
-    expect(headerLight).toBeGreaterThan(120);
-    // Etichette HTML "Forward Pass" (blu) e "Backward Pass" (rosso) ai lati dell'SVG.
-    const forwardBlue = countRegion(image, 56, 360, 250, 500, [96, 165, 250], 28);
-    const backwardRed = countRegion(image, expectedWidth - 250, 360, expectedWidth - 56, 500, [248, 113, 113], 28);
-    expect(forwardBlue).toBeGreaterThan(80);
-    expect(backwardRed).toBeGreaterThan(80);
-    // Cerchio viola dentro l'SVG interno, nella posizione attesa.
-    expect(isNearColor(pixelAt(image, purple.x * 2, purple.y * 2), [139, 92, 246, 255], 14)).toBe(true);
-    // Pulsanti e footer HTML del wrapper in basso.
-    const footerText = countRegion(image, 60, expectedHeight - 120, expectedWidth - 60, expectedHeight - 20, [148, 163, 184], 34);
-    expect(footerText).toBeGreaterThan(60);
-
-    // Copia PNG: stesso wrapper completo negli appunti.
+    // Copia PNG: stesso SVG vettoriale negli appunti.
     await hoverAndShowToolbar(page, page.locator('#inner-diagram'));
     await toolbarButton(page, 'copy-png').click();
     await expect(page.locator('[data-cge-toast="success"]').last()).toContainText('PNG copiato negli appunti');
     const clipboard = await readClipboardPng(page);
-    expect([clipboard.image.width, clipboard.image.height]).toEqual([expectedWidth, expectedHeight]);
-    expect(isNearColor(pixelAt(clipboard.image, 24, 24), [11, 18, 32, 255], 6)).toBe(true);
-    expect(countRegion(clipboard.image, 56, 360, 250, 500, [96, 165, 250], 28)).toBeGreaterThan(80);
+    expect([clipboard.image.width, clipboard.image.height]).toEqual([960, 560]);
+    expect(isNearColor(pixelAt(clipboard.image, 92, 140), [139, 92, 246, 255], 14)).toBe(true);
 
     // Scarica SVG: vettoriale interno (senza titolo/etichette/pulsanti HTML del wrapper).
     await hoverAndShowToolbar(page, page.locator('#inner-diagram'));
     const svgDownload = await clickDownload(page, 'download-svg');
-    expect(svgDownload.suggestedFilename()).toMatch(/^chatgpt-graph-diagramma-rete-neurale-\d{8}-\d{6}\.svg$/);
+    expect(svgDownload.suggestedFilename()).toMatch(/^chatgpt-graph-rete-neurale-\d{8}-\d{6}\.svg$/);
     const svgText = await readFile((await svgDownload.path())!, 'utf8');
     expect(svgText).toMatch(/<svg[^>]*\bwidth="480"/);
     expect(svgText).toMatch(/<svg[^>]*\bheight="280"/);
@@ -137,28 +117,43 @@ test.describe('Wrapper completo invece dell’elemento più interno', () => {
     const rendered = await readPng(await sharp(Buffer.from(svgText)).png().toBuffer());
     expect([rendered.width, rendered.height]).toEqual([480, 280]);
     expect(isNearColor(pixelAt(rendered, 46, 70), [139, 92, 246, 255], 10)).toBe(true);
-    expect(isNearColor(pixelAt(rendered, 6, 6), [11, 18, 32, 255], 6)).toBe(true);
 
-    // Selettore area nella toolbar: passa da Card a Solo grafico e torna a Card.
+    // Selettore area: Solo grafico → Card (wrapper HTML, cattura) → Solo grafico.
     await hoverAndShowToolbar(page, page.locator('#inner-diagram'));
     const scopeButton = page.locator('[data-cge-scope]');
     await expect(scopeButton).toBeVisible();
-    await expect(scopeButton).toContainText('Solo grafico');
+    await expect(scopeButton).toContainText('Card');
+    await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'graphic');
+    await expect(scopeButton).toHaveAttribute('data-cge-scope-next', 'wrapper');
+    await scopeButton.click();
     await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'wrapper');
     await expect(scopeButton).toHaveAttribute('data-cge-scope-next', 'graphic');
+    await expect(scopeButton).toContainText('Solo grafico');
+    await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Diagramma rete neurale');
+    await expect(toolbarButton(page, 'download-svg')).toBeHidden();
+    const wrapper = await wrapperBox(page, '#wrapped-diagram');
+    const cardDownload = await clickDownload(page, 'download-png');
+    const cardImage = await readPng((await cardDownload.path())!);
+    expect([cardImage.width, cardImage.height]).toEqual([
+      Math.round(wrapper.width * 2),
+      Math.round(wrapper.height * 2),
+    ]);
+    const headerLight = countRegion(cardImage, 60, 40, 1100, 130, [248, 250, 252], 30);
+    expect(headerLight).toBeGreaterThan(120);
+    const footerText = countRegion(
+      cardImage,
+      60,
+      cardImage.height - 120,
+      cardImage.width - 60,
+      cardImage.height - 20,
+      [148, 163, 184],
+      34,
+    );
+    expect(footerText).toBeGreaterThan(60);
     await scopeButton.click();
     await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'graphic');
-    await expect(scopeButton).toContainText('Card');
     await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Rete neurale');
-    await expect(toolbarButton(page, 'download-svg')).toHaveAttribute('title', /vettoriale/);
-    const innerOnly = await clickDownload(page, 'download-png');
-    const innerOnlyImage = await readPng((await innerOnly.path())!);
-    expect([innerOnlyImage.width, innerOnlyImage.height]).toEqual([960, 560]);
-    // Torna alla card completa cliccando di nuovo il selettore area.
-    await scopeButton.click();
-    await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'wrapper');
-    await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Diagramma rete neurale');
-    await expect(toolbarButton(page, 'download-svg')).toHaveAttribute('title', /grafico interno/i);
+    await expect(toolbarButton(page, 'download-svg')).toBeVisible();
     await page.close();
   });
 
@@ -185,48 +180,51 @@ test.describe('Wrapper completo invece dell’elemento più interno', () => {
     await page.close();
   });
 
-  test('wrapper annidati: viene scelta la card interna, senza esportare la prosa del contenitore esterno', async () => {
+  test('wrapper annidati: default Card interna, poi SVG e Contenitore esterno nel selettore area', async () => {
     const page = await session.context.newPage();
     await page.goto(`${BASE_URL}/wrapped-nested.html`);
     await waitForExtensionMarker(page);
     await expect(page.locator('[data-cge-candidate]')).toHaveCount(1);
     await expect(page.locator('#inner-card')).toHaveAttribute('data-cge-candidate', 'html');
-    await expect(page.locator('#outer-vis')).not.toHaveAttribute('data-cge-candidate', /.*/);
     await expect(page.locator('#nested-card-svg')).not.toHaveAttribute('data-cge-candidate', /.*/);
+    await expect(page.locator('#outer-vis')).not.toHaveAttribute('data-cge-candidate', /.*/);
 
-    const cardBox = await page.locator('#inner-card').boundingBox();
-    expect(cardBox).not.toBeNull();
     await page.locator('#nested-card-svg').hover();
     await expectToolbarVisible(page);
-    await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Card grafico annidata');
-    const download = await clickDownload(page, 'download-png');
-    const image = await readPng((await download.path())!);
-    // Solo la card interna (560×~280), non il contenitore esterno da 860 px con la prosa.
-    expect([image.width, image.height]).toEqual([Math.round(cardBox!.width * 2), Math.round(cardBox!.height * 2)]);
-    expect(image.width).toBeLessThan(1200);
-    expect(isNearColor(pixelAt(image, 20, 20), [11, 18, 32, 255], 6)).toBe(true);
-    // Il viola dell'SVG interno è presente; il testo della card è incluso.
-    expect(countRegion(image, 700, 60, 1000, 260, [139, 92, 246], 30)).toBeGreaterThan(100);
-
-    // Ciclo delle aree: Card → Solo grafico → Contenitore esterno → Card.
-    await hoverAndShowToolbar(page, page.locator('#nested-card-svg'));
     const scopeButton = page.locator('[data-cge-scope]');
     await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'wrapper');
-    await expect(scopeButton).toContainText('Solo grafico');
+    await expect(scopeButton).toHaveAttribute('data-cge-scope-next', 'graphic');
+    await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Card grafico annidata');
+    const cardBox = await wrapperBox(page, '#inner-card');
+    const cardDownload = await clickDownload(page, 'download-png');
+    const cardImage = await readPng((await cardDownload.path())!);
+    expect([cardImage.width, cardImage.height]).toEqual([
+      Math.round(cardBox.width * 2),
+      Math.round(cardBox.height * 2),
+    ]);
+    expect(cardImage.width).toBeLessThan(1200);
+    expect(isNearColor(pixelAt(cardImage, 20, 20), [11, 18, 32, 255], 6)).toBe(true);
     await scopeButton.click();
     await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'graphic');
     await expect(scopeButton).toContainText('Contenitore esterno');
     await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Grafico annidato');
+    await expect(toolbarButton(page, 'download-svg')).toBeVisible();
+    const download = await clickDownload(page, 'download-png');
+    const image = await readPng((await download.path())!);
+    // Solo l'SVG interno (500×220 CSS × 2), non la card da 560 px né il wrapper esterno da 860 px.
+    expect([image.width, image.height]).toEqual([1000, 440]);
+    expect(isNearColor(pixelAt(image, 20, 20), [11, 18, 32, 255], 6)).toBe(true);
+    expect(countRegion(image, 780, 60, 960, 200, [139, 92, 246], 30)).toBeGreaterThan(100);
+
     await scopeButton.click();
     await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'container');
-    await expect(scopeButton).toContainText('Card');
+    await expect(scopeButton).toHaveAttribute('data-cge-scope-next', 'wrapper');
     await scopeButton.click();
     await expect(scopeButton).toHaveAttribute('data-cge-scope-current', 'wrapper');
-    await expect(scopeButton).toContainText('Solo grafico');
     await page.close();
   });
 
-  test('selezione manuale: cliccando lo sfondo del wrapper viene esportato il wrapper intero, non l’SVG interno', async () => {
+  test('selezione manuale: cliccando il wrapper si esporta l’intera card evidenziata', async () => {
     const page = await session.context.newPage();
     await page.goto(`${BASE_URL}/wrapped-diagram.html`);
     await waitForExtensionMarker(page);
@@ -242,15 +240,11 @@ test.describe('Wrapper completo invece dell’elemento più interno', () => {
     await wrapper.click({ position: { x: 14, y: 14 } });
     await expect(page.locator('[data-cge-manual-hud]')).toBeHidden();
     await expectToolbarVisible(page);
-    // Il wrapper manuale è HTML: nessun pulsante SVG (l'SVG interno non sostituisce la selezione).
+    await expect(toolbar(page)).toHaveAttribute('aria-label', 'Esporta Diagramma rete neurale');
     await expect(toolbarButton(page, 'download-svg')).toBeHidden();
     const download = await clickDownload(page, 'download-png');
     const image = await readPng((await download.path())!);
-    expect([image.width, image.height]).toEqual([
-      Math.round(wrapperBox!.width * 2),
-      Math.round(wrapperBox!.height * 2),
-    ]);
-    expect(isNearColor(pixelAt(image, 24, 24), [11, 18, 32, 255], 6)).toBe(true);
+    expect([image.width, image.height]).toEqual([Math.round(wrapperBox!.width * 2), Math.round(wrapperBox!.height * 2)]);
     await page.close();
   });
 });

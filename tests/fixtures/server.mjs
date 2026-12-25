@@ -33,6 +33,12 @@ const servers = ports.map((port) =>
         return;
       }
       let pathname = decodeURIComponent(url.pathname);
+      if (pathname === '/opaque-vector') {
+        const data = await readFile(path.join(root, 'assets/vector-chart.svg'));
+        res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' });
+        res.end(data);
+        return;
+      }
       if (pathname === '/spa') pathname = '/spa.html';
       if (pathname === '/') pathname = '/index.html';
       const filePath = path.resolve(root, `.${pathname}`);

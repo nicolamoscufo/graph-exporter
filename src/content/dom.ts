@@ -44,6 +44,7 @@ export function deepWalk(root: Document | ShadowRoot | Element, visit: (element:
   if (isElement(root)) {
     if (isOverlayHost(root)) return;
     visit(root);
+    if (root.shadowRoot) deepWalk(root.shadowRoot, visit);
   }
   const all = root.querySelectorAll('*');
   for (const element of all) {
@@ -81,15 +82,6 @@ export function collectAccessibleFrameDocuments(doc: Document, out: Document[] =
     collectAccessibleFrameDocuments(inner, out, depth + 1);
   }
   return out;
-}
-
-/** Tutti gli open shadow root di un documento e degli iframe same-origin. */
-export function collectOpenShadowRootsDeep(doc: Document): ShadowRoot[] {
-  const roots: ShadowRoot[] = [];
-  for (const targetDoc of [doc, ...collectAccessibleFrameDocuments(doc)]) {
-    if (targetDoc.documentElement) collectOpenShadowRoots(targetDoc.documentElement, roots);
-  }
-  return roots;
 }
 
 export function collectOpenShadowRoots(root: Document | ShadowRoot | Element, out: ShadowRoot[] = []): ShadowRoot[] {
@@ -209,7 +201,10 @@ function clipByOverflowAncestors(element: Element, initial: Box): Box | null {
       const win = doc.defaultView;
       if (win && current !== doc.documentElement && current !== doc.body) {
         const style = win.getComputedStyle(current);
-        if (style.overflowX !== 'visible' || style.overflowY !== 'visible') {
+        // Un link inline o un wrapper display:contents non ha un padding
+        // box che ritaglia i figli: clientWidth/Height possono essere zero.
+        const hasBox = style.display !== 'contents' && style.display !== 'inline';
+        if (hasBox && (style.overflowX !== 'visible' || style.overflowY !== 'visible')) {
           const composed = getComposedRect(current);
           const clip = boxFromEdges(
             composed.left + current.clientLeft,

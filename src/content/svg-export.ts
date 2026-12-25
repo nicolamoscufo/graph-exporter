@@ -866,6 +866,113 @@ export async function serializeSvgElement(
   };
 }
 
+export interface StandaloneSvgOptions {
+  /** Dimensioni CSS di fallback (es. rect dell'elemento <img>/<object>). */
+  width?: number;
+  height?: number;
+  transparentBackground: boolean;
+  backgroundColor?: Rgba;
+  baseDocument?: Document;
+  widthPolicy?: 'element' | 'intrinsic';
+}
+
+function parseSvgLength(value: string | null): number {
+  if (!value) return 0;
+  const match = /^\s*([0-9]*\.?[0-9]+)\s*(px)?\s*$/i.exec(value);
+  if (!match) return 0;
+  const parsed = Number.parseFloat(match[1] ?? '');
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+/**
+ * Prepara un SVG autonomo a partire da markup XML (es. <img src="...svg"> o
+ * <object data="...svg">): sanitizza, incorpora immagini, imposta dimensioni e
+ * sfondo. Non passa mai dalla cattura schermo.
+ */
+export async function prepareStandaloneSvg(
+  markup: string,
+  options: StandaloneSvgOptions,
+): Promise<PreparedSvg> {
+  const parser = new DOMParser();
+  const parsed = parser.parseFromString(markup, 'image/svg+xml');
+  if (parsed.getElementsByTagName('parsererror').length > 0) {
+    throw new ExportError('SVG_EMPTY', 'Il file SVG non è un XML valido.');
+  }
+  const root = parsed.documentElement as unknown as SVGSVGElement | null;
+  if (!root || root.localName.toLowerCase() !== 'svg') {
+    throw new ExportError('SVG_EMPTY', 'Il file non contiene un elemento SVG valido.');
+  }
+  const baseDocument = options.baseDocument ?? document;
+  sanitizeClone(root, baseDocument);
+  root.removeAttribute('data-cge-candidate');
+  root.removeAttribute('tabindex');
+  root.removeAttribute('data-cge-tabindex');
+
+  const parsedViewBox = parseViewBox(root.getAttribute('viewBox'));
+  const attrWidth = parseSvgLength(root.getAttribute('width'));
+  const attrHeight = parseSvgLength(root.getAttribute('height'));
+  const preferredWidth = options.widthPolicy === 'intrinsic' ? 0 : (options.width ?? 0);
+  const preferredHeight = options.widthPolicy === 'intrinsic' ? 0 : (options.height ?? 0);
+  let width = preferredWidth > 0 ? preferredWidth : attrWidth || parsedViewBox?.width || options.width || 0;
+  let height = preferredHeight > 0 ? preferredHeight : attrHeight || parsedViewBox?.height || options.height || 0;
+  if (!(width > 0) || !(height > 0)) {
+    throw new ExportError('SVG_EMPTY', 'L’SVG non ha dimensioni esplicite o un viewBox utilizzabile.');
+  }
+  width = round(width);
+  height = round(height);
+  const viewBox = parsedViewBox ?? {
+    x: 0,
+    y: 0,
+    width: attrWidth > 0 ? attrWidth : width,
+    height: attrHeight > 0 ? attrHeight : height,
+  };
+
+  root.setAttributeNS(XMLNS_NS, 'xmlns', SVG_NS);
+  if (!root.hasAttribute('xmlns:xlink') && !root.hasAttributeNS(XMLNS_NS, 'xlink')) {
+    root.setAttributeNS(XMLNS_NS, 'xmlns:xlink', XLINK_NS);
+  }
+  root.setAttribute('width', String(width));
+  root.setAttribute('height', String(height));
+  root.setAttribute('viewBox', viewBoxToString(viewBox));
+  root.style.setProperty('width', `${width}px`);
+  root.style.setProperty('height', `${height}px`);
+
+  const warnings: string[] = [];
+  const externalUse = hasExternalUseReferences(root, baseDocument);
+  if (externalUse) warnings.push('Alcuni riferimenti <use> esterni all’SVG non sono stati incorporati.');
+  let hasUnresolvedResources = externalUse;
+  try {
+    hasUnresolvedResources = (await inlineSvgImages(root, baseDocument, warnings)) || externalUse;
+  } catch {
+    hasUnresolvedResources = true;
+  }
+
+  let backgroundColor: Rgba | null = null;
+  if (!options.transparentBackground) {
+    backgroundColor = options.backgroundColor ?? { r: 255, g: 255, b: 255, a: 1 };
+    const backgroundElement = parsed.createElementNS(SVG_NS, 'rect');
+    backgroundElement.setAttribute('data-cge-background', 'true');
+    backgroundElement.setAttribute('x', String(round(viewBox.x)));
+    backgroundElement.setAttribute('y', String(round(viewBox.y)));
+    backgroundElement.setAttribute('width', String(round(viewBox.width)));
+    backgroundElement.setAttribute('height', String(round(viewBox.height)));
+    backgroundElement.setAttribute('fill', rgbaToCss(backgroundColor));
+    root.insertBefore(backgroundElement, root.firstChild);
+  }
+
+  const xml = new XMLSerializer().serializeToString(root);
+  const text = `<?xml version="1.0" encoding="UTF-8"?>\n${xml}`;
+  return {
+    text,
+    width,
+    height,
+    viewBox: viewBoxToString(viewBox),
+    backgroundColor,
+    warnings,
+    hasUnresolvedResources,
+  };
+}
+
 export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
     try {

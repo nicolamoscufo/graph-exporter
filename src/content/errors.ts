@@ -4,6 +4,7 @@ export type ExportErrorCode =
   | 'SVG_NOT_AVAILABLE'
   | 'CANVAS_TAINTED'
   | 'CANVAS_FAILED'
+  | 'IMAGE_FAILED'
   | 'TOO_LARGE'
   | 'CLIPBOARD_UNAVAILABLE'
   | 'CLIPBOARD_FAILED'
@@ -32,7 +33,7 @@ export function readableError(error: unknown, fallback = 'Operazione non riuscit
     const message = error.message.trim();
     if (!message) return fallback;
     if (/activeTab|<all_urls>|permission/i.test(message) && /capture|tab|all_urls|activeTab/i.test(message)) {
-      return 'Cattura schermo non consentita su questa scheda. Apri il popup dell’estensione cliccando la sua icona, poi riprova.';
+      return 'Cattura schermo non consentita su questa scheda. Verifica i permessi dell’estensione e riprova.';
     }
     return message;
   }

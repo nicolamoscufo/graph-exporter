@@ -1,6 +1,6 @@
 {
   "name": "chatgpt-graph-exporter",
-  "version": "2.0.0",
+  "version": "2.3.2",
   "private": true,
   "description": "Estensione Chrome Manifest V3 per esportare grafici, diagrammi e visualizzazioni dalle risposte di ChatGPT.",
   "type": "module",

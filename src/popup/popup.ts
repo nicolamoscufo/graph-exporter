@@ -137,9 +137,9 @@ function isInjectableUrl(url: string): boolean {
 
 /**
  * Su pagine diverse da chatgpt.com il content script può non essere ancora
- * presente: con il permesso activeTab concesso dall'apertura del popup (o un
- * host permission) lo iniettiamo al volo, così la selezione manuale e il
- * rilevamento funzionano su qualsiasi pagina http/https.
+ * presente: lo iniettiamo al volo tramite il permesso scripting (e gli host
+ * permissions dichiarati), così la selezione manuale e il rilevamento
+ * funzionano su qualsiasi pagina http/https.
  */
 async function injectContentScript(tabId: number): Promise<boolean> {
   try {
@@ -224,7 +224,7 @@ async function init(): Promise<void> {
   try {
     versionElement.textContent = `v${chrome.runtime.getManifest().version}`;
   } catch {
-    versionElement.textContent = 'v2.0.0';
+    versionElement.textContent = 'v2.3.2';
   }
   settings = await loadSettings();
   render();
